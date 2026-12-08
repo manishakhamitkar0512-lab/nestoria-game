@@ -273,10 +273,17 @@ func draw_footer(height: float) -> void:
 		else:
 			detail = "Tap a generator for supplies. Drag matching items together."
 	caption(detail, Vector2(12, top + 29), 12, PAPER, 396, HORIZONTAL_ALIGNMENT_CENTER)
-	var labels := ["Menu", "Island", "Storage", "Item"]
+	var labels := ["Menu", "Island", "Storage"]
 	for index in range(labels.size()):
 		button(labels[index], Rect2(8 + 102 * index, top + 56, 98, 37),
-			open_panel.bind(labels[index]), index != 3 or selected >= 0)
+			open_panel.bind(labels[index]))
+	var info_area := Rect2(314, top + 56, 98, 37)
+	var can_inspect: bool = selected >= 0 and estate.state.board[selected] != null
+	button("", info_area, open_panel.bind("Item"), can_inspect)
+	var icon_center := info_area.get_center()
+	var icon_ink := PAPER if can_inspect else Color("#abb9bb")
+	draw_arc(icon_center, 11, 0, TAU, 32, icon_ink, 1.5, true)
+	caption("i", icon_center + Vector2(-11, 5), 16, icon_ink, 22, HORIZONTAL_ALIGNMENT_CENTER)
 
 func draw_overlay(height: float) -> void:
 	actions.clear()
@@ -286,7 +293,7 @@ func draw_overlay(height: float) -> void:
 		return
 	var top := maxf(38, (height - 650) / 2)
 	style(Rect2(14, top, 392, 645), Color("#163641"), Color("#b49166"), 21, 8)
-	caption(panel, Vector2(34, top + 42), 26, GOLD)
+	caption("Item info" if panel == "Item" else panel, Vector2(34, top + 42), 26, GOLD)
 	button("Close", Rect2(311, top + 15, 77, 36), open_panel.bind(""))
 	var y := top + 68
 	match panel:
@@ -390,17 +397,34 @@ func draw_item(y: float) -> void:
 	piece_art(piece, Rect2(151, y, 118, 118))
 	var name: String = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
 	caption(name, Vector2(34, y + 148), 20)
-	if piece.lock != 0:
-		caption("Unlock this tile on the board.", Vector2(34, y + 182), 15)
-	elif piece.kind == "generator":
+	if piece.kind == "generator":
 		caption("Tier %d  ·  %d energy per use" % [piece.level + 1, piece.level + 1], Vector2(34, y + 179), 15)
+		var outputs: Array = Estate.CHAINS[piece.chain].slice(0, int(piece.level) + 1)
+		var supplies := TextParagraph.new()
+		supplies.width = 352
+		supplies.add_string("Produces %s" % ", ".join(outputs), ThemeDB.fallback_font, 14)
+		supplies.draw(get_canvas_item(), Vector2(34, y + 199), PAPER)
 		if piece.level < 2:
 			var cost := 160 * (int(piece.level) + 1)
-			button("Upgrade for %d coins" % cost, Rect2(34, y + 200, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
+			button("Upgrade for %d coins" % cost, Rect2(34, y + 250, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
+		return
+	caption("Level %d" % (int(piece.level) + 1), Vector2(34, y + 179), 15)
+	piece_art({"kind": "generator", "chain": piece.chain, "level": 0, "lock": 0}, Rect2(34, y + 190, 46, 46))
+	caption("Source generator", Vector2(88, y + 208), 12, GOLD)
+	caption(Estate.GENERATORS[piece.chain], Vector2(88, y + 230), 17)
+	if piece.level > 0:
+		caption("Merge two %s to make this item." % Estate.CHAINS[piece.chain][piece.level - 1], Vector2(34, y + 259), 13)
 	else:
-		button("Store", Rect2(34, y + 174, 352, 46), manage.bind("store"), estate.state.storage.size() < Estate.STORAGE_MAX, true)
-		button("Sell for %d coins" % (2 * (1 << int(piece.level))), Rect2(34, y + 229, 352, 46), manage.bind("sell"))
-		button("Discard", Rect2(34, y + 284, 352, 46), open_panel.bind("Discard item"))
+		caption("Tap the generator to get this item.", Vector2(34, y + 259), 13)
+	if piece.lock != 0:
+		var lock_help := "Merge beside the snow to uncover this tile."
+		if piece.lock == 2:
+			lock_help = "Drag a matching item onto the cobweb."
+		caption(lock_help, Vector2(34, y + 290), 14)
+		return
+	button("Store", Rect2(34, y + 280, 352, 46), manage.bind("store"), estate.state.storage.size() < Estate.STORAGE_MAX, true)
+	button("Sell for %d coins" % (2 * (1 << int(piece.level))), Rect2(34, y + 335, 352, 46), manage.bind("sell"))
+	button("Discard", Rect2(34, y + 390, 352, 46), open_panel.bind("Discard item"))
 
 func draw_scene(height: float) -> void:
 	var target := Rect2(0, 0, 420, height * .65)
