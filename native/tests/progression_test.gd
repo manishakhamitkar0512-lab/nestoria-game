@@ -1,0 +1,40 @@
+extends SceneTree
+
+const Estate = preload("res://estate.gd")
+var estate := Estate.new(false)
+var simulated_time := Estate.now()
+
+func produce(chain: int, level: int) -> int:
+	if level == 0:
+		var generator := chain + 1
+		var slot := estate.empty_near(generator)
+		assert(slot >= 0 and estate.spawn(generator, simulated_time))
+		return slot
+	var first := produce(chain, level - 1)
+	var second := produce(chain, level - 1)
+	assert(estate.move(first, second) == "merge")
+	return second
+
+func _initialize() -> void:
+	# Advance time between orders to exercise the cap and permit a full session.
+	var time := Estate.now()
+	var levels: Dictionary = {}
+	for number in range(120):
+		simulated_time = time + (number + 1) * Estate.ENERGY_MAX * Estate.ENERGY_INTERVAL
+		estate.tick(simulated_time)
+		var slot := number % 3
+		var request := estate.order(slot)
+		levels[request.level] = true
+		while estate.order_matches(request).size() < request.quantity:
+			produce(request.chain, request.level)
+		assert(estate.deliver(slot))
+		while estate.restore():
+			pass
+	assert(estate.state.restored == Estate.ROOMS.size())
+	assert(estate.state.delivered == 120 and levels.size() == 5)
+	assert(estate.state.merges >= 1000 and estate.order(0).quantity == 3)
+	var daily = estate.state.periods[0].duplicate()
+	estate.tick(time)
+	assert(estate.state.periods[0] == daily)
+	print("120 orders, all five difficulty levels, three-item orders and all eight repairs passed.")
+	quit()

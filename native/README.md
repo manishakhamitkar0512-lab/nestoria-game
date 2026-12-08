@@ -9,6 +9,7 @@ Run from this directory.
 ```sh
 godot --headless --editor --import --quit
 godot --headless --script res://tests/estate_test.gd
+godot --headless --script res://tests/progression_test.gd
 XDG_DATA_HOME="$(mktemp -d)" godot --headless --script res://tests/game_test.gd
 ```
 
@@ -28,7 +29,7 @@ For the release bundle, configure an upload key through Godot's release signing 
 
 ## iOS and purchasing
 
-The iOS preset uses the same bundle identifier as Android, `com.nestoria.littledreams`. Export on macOS with Xcode, matching Godot templates, the Apple Developer team and a provisioning profile. Include a Godot 4-compatible StoreKit plugin exposing the documented `InAppStore` singleton for the iOS shop.
+The iOS preset uses the same bundle identifier as Android, `com.nestoria.littledreams`. Export on macOS with Xcode, matching Godot templates, the Apple Developer team and a provisioning profile. Build the [official InAppStore plugin](https://github.com/godot-sdk-integrations/godot-ios-plugins/tree/master/plugins/inappstore) against the same Godot 4 engine version. Use its documented `generate_xcframework.sh inappstore release_debug 4.0` and `generate_xcframework.sh inappstore release 4.0` commands. Install both variants together with the plugin descriptor under `res://ios/plugins/inappstore`, then enable InAppStore in the iOS export preset.
 
 Configure `nestoria_lantern_collection` as a non-consumable island decoration in both stores. The shop uses the localized storefront price. A successful native purchase or restore unlocks the lantern placement on the island. With no store connection, the purchase control is disabled.
 

@@ -7,6 +7,7 @@ signal store_message(message: String)
 var price := ""
 var owned := false
 var busy := false
+var restoring := false
 var platform_store: Object
 var purchase_option := ""
 var offer := ""
@@ -26,26 +27,53 @@ func _ready() -> void:
 	elif Engine.has_singleton("InAppStore"):
 		platform_store = Engine.get_singleton("InAppStore")
 		platform_store.set_auto_finish_transaction(false)
-		platform_store.request_product_info({"product_ids": [PRODUCT]})
+		platform_store.request_product_info({"product_ids": PackedStringArray([PRODUCT])})
 
 func _process(_delta: float) -> void:
 	if not Engine.has_singleton("InAppStore") or platform_store == null:
 		return
 	while platform_store.get_pending_event_count() > 0:
 		var event: Dictionary = platform_store.pop_pending_event()
-		match event.get("type", ""):
-			"product_info":
-				var index: int = event.get("ids", []).find(PRODUCT)
-				var prices: Array = event.get("localized_prices", [])
-				if index >= 0 and index < prices.size():
-					price = str(prices[index])
-			"purchase", "restore":
-				busy = false
-				if event.get("result") == "ok" and event.get("product_id") == PRODUCT:
+		_handle_ios_event(event)
+
+func _handle_ios_event(event: Dictionary) -> void:
+	var result: String = event.get("result", "")
+	match event.get("type", ""):
+		"product_info":
+			if result != "ok":
+				return
+			var ids = event.get("ids", [])
+			var prices = event.get("localized_prices", [])
+			var index: int = ids.find(PRODUCT)
+			if index >= 0 and index < prices.size():
+				price = str(prices[index])
+		"purchase":
+			if event.get("product_id") != PRODUCT:
+				return
+			match result:
+				"progress":
+					busy = true
+					store_message.emit("Waiting for App Store approval.")
+				"ok":
+					busy = false
 					_set_owned(true)
-					platform_store.finish_transaction(PRODUCT)
-				elif event.get("result") != "ok":
-					store_message.emit("The App Store did not complete the request.")
+					if platform_store != null:
+						platform_store.finish_transaction(PRODUCT)
+				"error", "unhandled":
+					busy = false
+					store_message.emit("The App Store did not complete the purchase.")
+		"restore":
+			match result:
+				"ok":
+					if event.get("product_id") == PRODUCT:
+						_set_owned(true)
+				"completed":
+					restoring = false
+					if not owned:
+						store_message.emit("No Lantern Collection purchase was found.")
+				"error":
+					restoring = false
+					store_message.emit("The App Store could not restore purchases.")
 
 func buy() -> void:
 	if platform_store == null or price.is_empty() or owned or busy:
@@ -71,8 +99,10 @@ func restore() -> void:
 			platform_store.queryPurchases("inapp", false)
 		else:
 			platform_store.startConnection()
-	else:
-		platform_store.restore_purchases()
+	elif not restoring:
+		restoring = platform_store.restore_purchases() == OK
+		if not restoring:
+			store_message.emit("The App Store could not start purchase restoration.")
 
 func _android_connected() -> void:
 	platform_store.queryProductDetails(PackedStringArray([PRODUCT]), "inapp")

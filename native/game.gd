@@ -6,6 +6,16 @@ const INK = Color("#132e39")
 const PAPER = Color("#fff1cc")
 const GOLD = Color("#ffd588")
 const MINT = Color("#8ae3bf")
+const REPAIR_ART = [
+	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
+	Rect2(203,105,34,35), Rect2(132,50,50,47), Rect2(173,170,41,36), Rect2(214,168,53,64)
+]
+const STORY_FOCUS = [
+	[Vector2(.47,.46), Vector2(.67,.43), Vector2(.45,.51)],
+	[Vector2(.67,.51), Vector2(.48,.64), Vector2(.47,.47)],
+	[Vector2(.32,.48), Vector2(.55,.53), Vector2(.57,.62)],
+]
+const CUSTOMERS = ["Mira", "Finn", "Harbor baker"]
 const TITLES = ["The Key in the Storm", "The Recipe Beneath the Floor", "A Light for Nestoria"]
 const LINES = [
 	["Mira: Gran left me a key and a promise. I didn't think the sea would take the rest.", "Finn: The house is still standing. Start with what the tide left behind.", "Mira: Then our first loaf is for whoever comes to help."],
@@ -34,6 +44,10 @@ var status_until := 0
 var burst_index := -1
 var burst_time := 0.0
 var clock := 0.0
+var scene_started := 0.0
+var repair_started := -10.0
+var repair_animation := -1
+var camera_focus := Vector2(.5, .5)
 var second := -1
 var store := Store.new()
 var music: AudioStreamPlayer
@@ -47,6 +61,10 @@ func _ready() -> void:
 	add_child(store)
 	for path in ["island", "island_restored", "story0", "story1", "story2"]:
 		load_art(path)
+	for index in range(REPAIR_ART.size()):
+		load_art("repair_%d" % index)
+	for index in range(CUSTOMERS.size()):
+		load_art("customer_%d" % index)
 	for row in range(6):
 		for column in range(7):
 			load_art("sprite_%d_%d" % [row, column])
@@ -66,7 +84,7 @@ func _ready() -> void:
 		show_scene(0)
 
 func load_art(name: String) -> void:
-	var extension := "png" if name.begins_with("sprite_") else "jpg"
+	var extension := "png" if name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
 	var path := "res://art/%s.%s" % [name, extension]
 	if ResourceLoader.exists(path):
 		textures[name] = load(path)
@@ -119,14 +137,15 @@ func picture(name: String, rect: Rect2, color := Color.WHITE) -> void:
 	if texture != null:
 		draw_texture_rect(texture, rect, false, color)
 
-func cover(name: String, rect: Rect2, tint := Color.WHITE) -> void:
+func cover(name: String, rect: Rect2, tint := Color.WHITE, focus := Vector2(.5, .5), zoom := 1.0) -> void:
 	var texture = textures.get(name)
 	if texture == null:
 		return
 	var source: Vector2 = texture.get_size()
 	var scale_factor := maxf(rect.size.x / source.x, rect.size.y / source.y)
-	var visible := rect.size / scale_factor
-	draw_texture_rect_region(texture, rect, Rect2((source - visible) / 2, visible), tint)
+	var visible := rect.size / (scale_factor * zoom)
+	var origin := (source * focus - visible / 2).clamp(Vector2.ZERO, source - visible)
+	draw_texture_rect_region(texture, rect, Rect2(origin, visible), tint)
 
 func button(label: String, rect: Rect2, action: Callable, active := true, accent := false) -> void:
 	var background := Color("#247868") if accent else Color("#285362")
@@ -171,6 +190,7 @@ func _draw() -> void:
 	layout_scale = minf(usable.size.x / 420, usable.size.y / 820)
 	offset = usable.position + Vector2((usable.size.x - 420 * layout_scale) / 2, 0)
 	var height := usable.size.y / layout_scale
+	cover("island", Rect2(Vector2.ZERO, size), Color(.15, .24, .28))
 	draw_set_transform(offset, 0, Vector2.ONE * layout_scale)
 	draw_rect(Rect2(0, 0, 420, height), INK)
 	cover("island", Rect2(0, 0, 420, height), Color(.55, .65, .69))
@@ -194,9 +214,12 @@ func draw_header() -> void:
 		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
 		style(rect, Color("#203f4b"), Color("#5b8385"))
 		piece_art(Estate.item(request.chain, request.level), Rect2(rect.position, Vector2(48, 66)))
-		caption(Estate.CHAINS[request.chain][request.level], rect.position + Vector2(45, 20), 10)
+		var customer := int(estate.state.order_ids[slot]) % CUSTOMERS.size()
+		picture("customer_%d" % customer, Rect2(rect.position + Vector2(44, 5), Vector2(16, 16)))
+		caption(CUSTOMERS[customer], rect.position + Vector2(64, 18), 10, GOLD)
+		caption(Estate.CHAINS[request.chain][request.level], rect.position + Vector2(45, 34), 10, PAPER, 80)
 		button("%d/%d  ·  %d" % [mini(have, request.quantity), request.quantity, request.coins],
-			Rect2(rect.position + Vector2(45, 29), Vector2(81, 30)), fulfill.bind(slot), have >= request.quantity, true)
+			Rect2(rect.position + Vector2(45, 40), Vector2(81, 25)), fulfill.bind(slot), have >= request.quantity, true)
 	var daily: Dictionary = estate.state.periods[0]
 	button("Daily challenge   %d / %d" % [mini(daily.count, Estate.GOALS[0]), Estate.GOALS[0]],
 		Rect2(8, 138, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
@@ -311,25 +334,44 @@ func draw_overlay(height: float) -> void:
 			if not store.owned and store.price.is_empty():
 				label = "Store price unavailable"
 			button(label, Rect2(34, y + 213, 352, 48), store.buy, not store.owned and not store.price.is_empty() and not store.busy, true)
-			button("Restore purchases", Rect2(34, y + 271, 352, 48), store.restore, store.platform_store != null)
+			button("Restore purchases", Rect2(34, y + 271, 352, 48), store.restore, store.platform_store != null and not store.restoring)
 			if Time.get_ticks_msec() < status_until:
 				caption(status, Vector2(34, y + 351), 13)
 		"Settings":
 			button("Sound on" if estate.state.sound else "Sound off", Rect2(34, y, 352, 46), toggle_sound)
 
 func draw_island(y: float) -> void:
-	cover("island", Rect2(30, y, 360, 393))
+	var map := Rect2(30, y, 360, 420)
+	var scale_factor := map.size / Vector2(280, 327)
 	var phase := int(estate.state.restored)
-	cover("island_restored", Rect2(30, y, 360, 393), Color(1, 1, 1, float(phase) / Estate.ROOMS.size()))
-	for index in range(phase + (4 if store.owned else 0)):
-		var x := 170.0 + cos(index * 2.4) * index * 8
-		var light := .74 + sin(clock * 2 + index) * .24
-		picture("sprite_5_5", Rect2(x, y + 225 + sin(index * 2.4) * 26, 31, 31), Color(1, 1, 1, light))
-	var index := int(estate.state.restored)
-	caption("Restored   %d / %d" % [index, Estate.ROOMS.size()], Vector2(34, y + 425), 17)
-	if index < Estate.ROOMS.size():
-		button("Restore %s   ·   %d coins" % [Estate.ROOMS[index], Estate.COSTS[index]],
-			Rect2(34, y + 447, 352, 48), repair, estate.state.coins >= Estate.COSTS[index], true)
+	picture("island", map)
+	for index in range(phase):
+		var area: Rect2 = REPAIR_ART[index]
+		var opacity := smoothstep(0.0, 1.3, clock - repair_started) if index == repair_animation else 1.0
+		picture("repair_%d" % index, Rect2(map.position + area.position * scale_factor, area.size * scale_factor), Color(1, 1, 1, opacity))
+	if phase == Estate.ROOMS.size():
+		var finish := smoothstep(1.2, 2.5, clock - repair_started) if repair_animation == phase - 1 else 1.0
+		picture("island_restored", map, Color(1, 1, 1, finish))
+	for index in range(16):
+		var drift := fposmod(clock * (5.0 + index % 3) + index * 29.0, 330.0)
+		var shimmer := maxf(0.0, sin(clock * 1.7 + index * 2.3)) * .45
+		var point := map.position + Vector2(13 + drift, 352 + index % 4 * 12)
+		draw_line(point, point + Vector2(4 + index % 3, 0), Color(.70, .95, .94, shimmer), 1.0, true)
+	if repair_animation >= 0 and clock - repair_started < 1.3:
+		var area: Rect2 = REPAIR_ART[repair_animation]
+		var center := map.position + area.get_center() * scale_factor
+		var elapsed := clock - repair_started
+		for index in range(9):
+			var direction := Vector2.from_angle(index * TAU / 9)
+			draw_circle(center + direction * elapsed * 31, (1.3 - elapsed) * 2.6, Color(1, .84, .43, 1.0 - elapsed / 1.3))
+	if store.owned:
+		for spot in [Vector2(132,184), Vector2(80,159), Vector2(206,171), Vector2(231,209)]:
+			var light := .85 + sin(clock * 2 + spot.x) * .15
+			picture("sprite_5_5", Rect2(map.position + spot * scale_factor, Vector2(20, 20)), Color(1, 1, 1, light))
+	caption("Restored   %d / %d" % [phase, Estate.ROOMS.size()], Vector2(34, y + 449), 17)
+	if phase < Estate.ROOMS.size():
+		button("Restore %s   ·   %d coins" % [Estate.ROOMS[phase], Estate.COSTS[phase]],
+			Rect2(34, y + 469, 352, 48), repair, estate.state.coins >= Estate.COSTS[phase], true)
 
 func draw_item(y: float) -> void:
 	if selected < 0 or estate.state.board[selected] == null:
@@ -352,8 +394,10 @@ func draw_item(y: float) -> void:
 
 func draw_scene(height: float) -> void:
 	var target := Rect2(0, 0, 420, height * .65)
-	var drift := sin(clock * .22) * 9
-	cover("story%d" % chapter, target.grow(10 + drift))
+	var elapsed := clock - scene_started
+	var focus: Vector2 = camera_focus.lerp(STORY_FOCUS[chapter][line], smoothstep(0, .75, elapsed))
+	var zoom := 1.0 + minf(elapsed * .017, .095)
+	cover("story%d" % chapter, target, Color.WHITE, focus, zoom)
 	var y := height * .59
 	style(Rect2(14, y, 392, height - y - 18), INK, Color("#c49963"), 19)
 	caption(TITLES[chapter], Vector2(30, y + 43), 21, GOLD)
@@ -437,9 +481,14 @@ func open_panel(name: String) -> void:
 func show_scene(index: int) -> void:
 	chapter = index
 	line = 0
+	var focus: Vector2 = STORY_FOCUS[index][0]
+	camera_focus = focus.lerp(Vector2(.5, .5), .25)
+	scene_started = clock
 	panel = "Scene"
 
 func advance_scene() -> void:
+	camera_focus = STORY_FOCUS[chapter][line]
+	scene_started = clock
 	line += 1
 	if line >= LINES[chapter].size():
 		estate.state.seen = maxi(estate.state.seen, chapter + 1)
@@ -448,6 +497,8 @@ func advance_scene() -> void:
 
 func repair() -> void:
 	if estate.restore():
+		repair_animation = int(estate.state.restored) - 1
+		repair_started = clock
 		play_sound("reward")
 		var progress := int(estate.state.restored)
 		if progress < TITLES.size() and estate.state.seen <= progress:

@@ -29,12 +29,67 @@ func _init(save_to_disk := true):
 	state = fresh()
 	if persistent:
 		for path in [SAVE, SAVE + ".bak"]:
-			if FileAccess.file_exists(path):
-				var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-				if parsed is Dictionary and parsed.get("version") == 1 and parsed.get("board", []).size() == CAPACITY:
-					state = parsed
-					break
+			var recovered := read_save(path)
+			if not recovered.is_empty():
+				state = recovered
+				break
 	tick(now())
+
+static func read_save(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var decoded = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not decoded is Dictionary or decoded.get("version") != 1:
+		return {}
+	var defaults := fresh()
+	for key in defaults:
+		if not decoded.has(key):
+			return {}
+		var value = decoded[key]
+		var expected = defaults[key]
+		if expected is int:
+			if not (value is int or value is float) or value < -1 or value != floor(value):
+				return {}
+			decoded[key] = int(value)
+		elif typeof(value) != typeof(expected):
+			return {}
+	if decoded.board.size() != CAPACITY or decoded.storage.size() > STORAGE_MAX:
+		return {}
+	if decoded.periods.size() != GOALS.size() or decoded.order_ids.size() != 3:
+		return {}
+	if decoded.energy < 0 or decoded.energy > ENERGY_MAX or decoded.coins < 0 or decoded.gems < 0:
+		return {}
+	if decoded.restored < 0 or decoded.restored > ROOMS.size() or decoded.achievements < 0 or decoded.achievements > ACHIEVEMENTS.size():
+		return {}
+	for container in ["board", "storage"]:
+		for piece in decoded[container]:
+			if piece == null and container == "board":
+				continue
+			if not piece is Dictionary or piece.get("kind") not in ["item", "generator"]:
+				return {}
+			for key in ["chain", "level", "lock"]:
+				var value = piece.get(key)
+				if not (value is int or value is float) or value < 0 or value != floor(value):
+					return {}
+				piece[key] = int(value)
+			if piece.chain >= CHAINS.size() or piece.lock > 2:
+				return {}
+			if piece.kind == "generator":
+				if piece.level > 2 or piece.lock != 0 or container == "storage":
+					return {}
+			elif piece.level >= CHAINS[piece.chain].size():
+				return {}
+	for period in decoded.periods:
+		if not period is Dictionary or not period.get("claimed") is bool:
+			return {}
+		if not (period.get("key") is int or period.get("key") is float):
+			return {}
+		if not (period.get("count") is int or period.get("count") is float) or period.count < 0:
+			return {}
+	for id in decoded.order_ids:
+		if not (id is int or id is float) or id < 0 or id != floor(id):
+			return {}
+	return decoded
 
 static func now() -> int:
 	return int(Time.get_unix_time_from_system())
@@ -71,7 +126,7 @@ func save() -> void:
 	file.store_string(JSON.stringify(state))
 	file.close()
 	var absolute = ProjectSettings.globalize_path(SAVE)
-	if FileAccess.file_exists(SAVE):
+	if not read_save(SAVE).is_empty():
 		DirAccess.copy_absolute(absolute, absolute + ".bak")
 	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), absolute) != OK:
 		push_error("Nestoria save could not replace live file.")
@@ -88,7 +143,7 @@ func tick(time: int) -> bool:
 	var date := Time.get_date_dict_from_unix_time(time)
 	var keys := [day, (day + 3) / 7, date.year * 12 + date.month]
 	for period in range(keys.size()):
-		if state.periods[period].get("key", -1) != keys[period]:
+		if state.periods[period].get("key", -1) < keys[period]:
 			state.periods[period] = {"key": keys[period], "count": 0, "claimed": false}
 			changed = true
 	if changed:
