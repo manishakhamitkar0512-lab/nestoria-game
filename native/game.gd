@@ -1,0 +1,510 @@
+extends Control
+
+const Store = preload("res://store.gd")
+const Estate = preload("res://estate.gd")
+const INK = Color("#132e39")
+const PAPER = Color("#fff1cc")
+const GOLD = Color("#ffd588")
+const MINT = Color("#8ae3bf")
+const TITLES = ["The Key in the Storm", "The Recipe Beneath the Floor", "A Light for Nestoria"]
+const LINES = [
+	["Mira: Gran left me a key and a promise. I didn't think the sea would take the rest.", "Finn: The house is still standing. Start with what the tide left behind.", "Mira: Then our first loaf is for whoever comes to help."],
+	["Finn: This floorboard never sat quite right.", "Mira: Gran's recipes! She wrote every neighbor's name beside their favorite thing.", "Mira: If we can get the kitchen going, we can bring them home."],
+	["Finn: Look down at the dock. Every lantern is lit.", "Mira: They followed the smell of bread. Gran knew they would.", "Mira: Leave the door open. There's room for all of them."],
+]
+
+var estate := Estate.new()
+var board := Rect2()
+var layout_scale := 1.0
+var offset := Vector2.ZERO
+var actions: Array[Dictionary] = []
+var textures: Dictionary = {}
+var styles: Dictionary = {}
+var selected := -1
+var pressed := -1
+var held_at := Vector2.ZERO
+var pointer := Vector2.ZERO
+var dragging := false
+var active_touch := -1
+var panel := ""
+var chapter := 0
+var line := 0
+var status := ""
+var status_until := 0
+var burst_index := -1
+var burst_time := 0.0
+var clock := 0.0
+var second := -1
+var store := Store.new()
+var music: AudioStreamPlayer
+var effect: AudioStreamPlayer
+
+func _ready() -> void:
+	get_window().mode = Window.MODE_FULLSCREEN if OS.has_feature("mobile") else Window.MODE_WINDOWED
+	store.owned = estate.state.get("lantern_collection", false)
+	store.ownership_changed.connect(save_ownership)
+	store.store_message.connect(notify_player)
+	add_child(store)
+	for path in ["island", "island_restored", "story0", "story1", "story2"]:
+		load_art(path)
+	for row in range(6):
+		for column in range(7):
+			load_art("sprite_%d_%d" % [row, column])
+	music = AudioStreamPlayer.new()
+	effect = AudioStreamPlayer.new()
+	add_child(music)
+	add_child(effect)
+	music.volume_db = -12
+	if DisplayServer.get_name() == "headless":
+		music.volume_db = -80
+	effect.volume_db = -7
+	if ResourceLoader.exists("res://audio/island.wav"):
+		music.stream = load("res://audio/island.wav")
+		music.finished.connect(_resume_music)
+	_resume_music()
+	if estate.state.seen == 0:
+		show_scene(0)
+
+func load_art(name: String) -> void:
+	var extension := "png" if name.begins_with("sprite_") else "jpg"
+	var path := "res://art/%s.%s" % [name, extension]
+	if ResourceLoader.exists(path):
+		textures[name] = load(path)
+
+func _resume_music() -> void:
+	if DisplayServer.get_name() != "headless" and estate.state.sound and music.stream != null:
+		music.play()
+
+func play_sound(name: String) -> void:
+	var path := "res://audio/%s.wav" % name
+	if DisplayServer.get_name() != "headless" and estate.state.sound and ResourceLoader.exists(path):
+		effect.stream = load(path)
+		effect.play()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		active_touch = -1
+		cancel_pointer()
+		estate.save()
+
+func _process(delta: float) -> void:
+	clock += delta
+	var time := Estate.now()
+	if time != second:
+		second = time
+		estate.tick(time)
+	if burst_time > 0:
+		burst_time -= delta
+	queue_redraw()
+
+func style(rect: Rect2, color: Color, edge: Color, radius: int = 12, shadow: int = 3) -> void:
+	var key := Vector4i(color.to_rgba32(), edge.to_rgba32(), radius, shadow)
+	if not styles.has(key):
+		var box := StyleBoxFlat.new()
+		box.bg_color = color
+		box.border_color = edge
+		box.set_border_width_all(1)
+		box.set_corner_radius_all(radius)
+		box.shadow_color = Color(0.02, 0.06, 0.07, 0.35)
+		box.shadow_size = shadow
+		box.shadow_offset = Vector2(0, 2)
+		styles[key] = box
+	draw_style_box(styles[key], rect)
+
+func caption(value: String, at: Vector2, pixels: int = 16, color: Color = PAPER, width: float = -1, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	draw_string(ThemeDB.fallback_font, at, value, align, width, pixels, color)
+
+func picture(name: String, rect: Rect2, color := Color.WHITE) -> void:
+	var texture = textures.get(name)
+	if texture != null:
+		draw_texture_rect(texture, rect, false, color)
+
+func cover(name: String, rect: Rect2, tint := Color.WHITE) -> void:
+	var texture = textures.get(name)
+	if texture == null:
+		return
+	var source: Vector2 = texture.get_size()
+	var scale_factor := maxf(rect.size.x / source.x, rect.size.y / source.y)
+	var visible := rect.size / scale_factor
+	draw_texture_rect_region(texture, rect, Rect2((source - visible) / 2, visible), tint)
+
+func button(label: String, rect: Rect2, action: Callable, active := true, accent := false) -> void:
+	var background := Color("#247868") if accent else Color("#285362")
+	style(rect, background if active else Color("#293d46"), Color("#63b8ac") if active else Color("#52626a"), 10)
+	caption(label, rect.position + Vector2(0, rect.size.y / 2 + 5), 14, PAPER if active else Color("#abb9bb"), rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	if active:
+		actions.append({"rect": rect, "call": action})
+
+func cell(index: int) -> Rect2:
+	var dimensions := board.size / Vector2(Estate.COLS, Estate.ROWS)
+	return Rect2(board.position + Vector2(index % Estate.COLS, index / Estate.COLS) * dimensions, dimensions).grow(-1)
+
+func cell_at(point: Vector2) -> int:
+	if not board.has_point(point):
+		return -1
+	var scaled := (point - board.position) / board.size
+	return floori(scaled.y * Estate.ROWS) * Estate.COLS + floori(scaled.x * Estate.COLS)
+
+func asset(piece: Dictionary) -> String:
+	if piece.lock == 1:
+		return "sprite_5_0"
+	var column := 6 if piece.kind == "generator" else int(piece.level)
+	return "sprite_%d_%d" % [int(piece.chain), column]
+
+func piece_art(piece: Dictionary, rect: Rect2, scale_factor := 1.0) -> void:
+	var side := minf(rect.size.x, rect.size.y) * scale_factor
+	picture(asset(piece), Rect2(rect.get_center() - Vector2.ONE * side / 2, Vector2.ONE * side))
+	if piece.lock == 2:
+		picture("sprite_5_1", Rect2(rect.get_center(), Vector2.ONE * side * .45))
+	if piece.kind == "generator" and piece.level > 0:
+		caption("+%d" % piece.level, rect.end - Vector2(18, 5), 10, GOLD)
+
+func _draw() -> void:
+	actions.clear()
+	var usable := Rect2(Vector2.ZERO, size)
+	if OS.has_feature("mobile"):
+		var safe := DisplayServer.get_display_safe_area()
+		var pixels := DisplayServer.window_get_size()
+		if safe.has_area() and pixels.x > 0 and pixels.y > 0:
+			var ratio := size / Vector2(pixels)
+			usable = Rect2(Vector2(safe.position) * ratio, Vector2(safe.size) * ratio).intersection(usable)
+	layout_scale = minf(usable.size.x / 420, usable.size.y / 820)
+	offset = usable.position + Vector2((usable.size.x - 420 * layout_scale) / 2, 0)
+	var height := usable.size.y / layout_scale
+	draw_set_transform(offset, 0, Vector2.ONE * layout_scale)
+	draw_rect(Rect2(0, 0, 420, height), INK)
+	cover("island", Rect2(0, 0, 420, height), Color(.55, .65, .69))
+	draw_header()
+	draw_board(height)
+	draw_footer(height)
+	if panel != "":
+		draw_overlay(height)
+
+func draw_header() -> void:
+	style(Rect2(8, 8, 404, 44), INK, Color("#527b80"))
+	caption("NESTORIA", Vector2(19, 36), 20, GOLD)
+	var amounts := [estate.state.energy, estate.state.coins, estate.state.gems]
+	for index in range(amounts.size()):
+		var x := float(170 + index * 78)
+		picture("sprite_5_%d" % [[4, 2, 3][index]], Rect2(x, 17, 23, 23))
+		caption(str(int(amounts[index])), Vector2(x + 25, 36), 16)
+	for slot in range(3):
+		var request := estate.order(slot)
+		var have := estate.order_matches(request).size()
+		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
+		style(rect, Color("#203f4b"), Color("#5b8385"))
+		piece_art(Estate.item(request.chain, request.level), Rect2(rect.position, Vector2(48, 66)))
+		caption(Estate.CHAINS[request.chain][request.level], rect.position + Vector2(45, 20), 10)
+		button("%d/%d  ·  %d" % [mini(have, request.quantity), request.quantity, request.coins],
+			Rect2(rect.position + Vector2(45, 29), Vector2(81, 30)), fulfill.bind(slot), have >= request.quantity, true)
+	var daily: Dictionary = estate.state.periods[0]
+	button("Daily challenge   %d / %d" % [mini(daily.count, Estate.GOALS[0]), Estate.GOALS[0]],
+		Rect2(8, 138, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
+
+func draw_board(height: float) -> void:
+	board = Rect2(6, 180, 408, height - 289)
+	style(board.grow(3), Color("#263c46"), Color("#a88361"), 12, 6)
+	for index in range(Estate.CAPACITY):
+		var rect := cell(index)
+		var color := Color("#42666d") if (index % Estate.COLS + index / Estate.COLS) % 2 == 0 else Color("#385861")
+		if index == selected or (dragging and index == cell_at(pointer)):
+			color = Color("#537e80")
+		style(rect, color, Color("#78978f") if color.r > .3 else Color("#466b73"), 8, 0)
+		var piece = estate.state.board[index]
+		if piece != null and (not dragging or index != pressed):
+			var pulse := 1.0 + maxf(0, burst_time) * .17 if index == burst_index else 1.0
+			piece_art(piece, rect, pulse)
+	if burst_time > 0 and burst_index >= 0:
+		var center := cell(burst_index).get_center()
+		for spark in range(9):
+			var direction := Vector2.from_angle(spark * TAU / 9 + clock * 2)
+			var point := center + direction * (48 - burst_time * 44)
+			draw_circle(point, burst_time * 4, Color(1, .84, .43, burst_time))
+	if dragging and pressed >= 0:
+		piece_art(estate.state.board[pressed], Rect2(pointer - Vector2(32, 32), Vector2(64, 64)))
+
+func draw_footer(height: float) -> void:
+	var top := height - 101
+	style(Rect2(8, top, 404, 48), INK, Color("#527b80"))
+	var detail := status if Time.get_ticks_msec() < status_until else ""
+	if detail.is_empty():
+		if selected >= 0 and estate.state.board[selected] != null:
+			var piece: Dictionary = estate.state.board[selected]
+			detail = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
+			if piece.lock == 1:
+				detail = "Merge beside the snow to uncover this tile."
+			elif piece.lock == 2:
+				detail += " · Drag a matching item onto the cobweb."
+		elif estate.state.tutorial == 0:
+			detail = "Drag one flour bag onto the other to merge."
+		elif estate.state.tutorial == 1:
+			detail = "Tap the bakery oven for supplies. Fill an order above."
+		else:
+			detail = "Tap a generator for supplies. Drag matching items together."
+	caption(detail, Vector2(12, top + 29), 12, PAPER, 396, HORIZONTAL_ALIGNMENT_CENTER)
+	var labels := ["Menu", "Island", "Storage", "Item"]
+	for index in range(labels.size()):
+		button(labels[index], Rect2(8 + 102 * index, top + 56, 98, 37),
+			open_panel.bind(labels[index]), index != 3 or selected >= 0)
+
+func draw_overlay(height: float) -> void:
+	actions.clear()
+	draw_rect(Rect2(0, 0, 420, height), Color(0.02, .07, .1, .82))
+	if panel == "Scene":
+		draw_scene(height)
+		return
+	var top := maxf(38, (height - 650) / 2)
+	style(Rect2(14, top, 392, 645), Color("#163641"), Color("#b49166"), 21, 8)
+	caption(panel, Vector2(34, top + 42), 26, GOLD)
+	button("Close", Rect2(311, top + 15, 77, 36), open_panel.bind(""))
+	var y := top + 68
+	match panel:
+		"Menu":
+			for label in ["Story", "Weekly challenge", "Monthly challenge", "Daily reward", "Achievements", "Energy", "Shop", "Settings"]:
+				button(label, Rect2(34, y, 352, 47), open_panel.bind(label))
+				y += 57
+		"Story":
+			for index in range(TITLES.size()):
+				button("%d. %s" % [index + 1, TITLES[index]], Rect2(34, y, 352, 53),
+					show_scene.bind(index), index <= estate.state.restored)
+				y += 63
+			caption("Restore the cottage to unlock new scenes.", Vector2(34, y + 18), 14)
+		"Daily challenge", "Weekly challenge", "Monthly challenge":
+			var index := ["Daily challenge", "Weekly challenge", "Monthly challenge"].find(panel)
+			var progress: Dictionary = estate.state.periods[index]
+			caption("Merge items   %d / %d" % [progress.count, Estate.GOALS[index]], Vector2(34, y + 28), 18)
+			button("Claim %d gems" % Estate.PERIOD_REWARDS[index] if not progress.claimed else "Claimed",
+				Rect2(34, y + 58, 352, 46), reward_period.bind(index), not progress.claimed and progress.count >= Estate.GOALS[index], true)
+		"Daily reward":
+			caption("Current login streak   %d / 7" % estate.state.streak, Vector2(34, y + 28), 18)
+			var claimed := int(estate.state.login_day) >= int(Estate.now() / 86400)
+			button("Claim today's coins and gems" if not claimed else "Claimed today", Rect2(34, y + 58, 352, 46), login_reward, not claimed, true)
+		"Achievements":
+			var index := int(estate.state.achievements)
+			caption("Merge milestones   %d / %d claimed" % [index, Estate.ACHIEVEMENTS.size()], Vector2(34, y + 28), 18)
+			if index < Estate.ACHIEVEMENTS.size():
+				caption("%d / %d merges" % [estate.state.merges, Estate.ACHIEVEMENTS[index]], Vector2(34, y + 62), 16)
+				button("Claim %d gems" % (5 * (index + 1)), Rect2(34, y + 90, 352, 46), achievement_reward, estate.state.merges >= Estate.ACHIEVEMENTS[index], true)
+		"Island":
+			draw_island(y)
+		"Storage":
+			caption("%d / %d spaces · Tap an item to return it" % [estate.state.storage.size(), Estate.STORAGE_MAX], Vector2(34, y + 22), 14)
+			for index in range(estate.state.storage.size()):
+				var rect := Rect2(33 + index % 4 * 89, y + 39 + index / 4 * 87, 82, 80)
+				button("", rect, retrieve.bind(index), estate.empty_near(31) != -1)
+				piece_art(estate.state.storage[index], rect)
+		"Item":
+			draw_item(y)
+		"Discard item":
+			caption("Remove this item permanently?", Vector2(34, y + 30), 17)
+			button("Discard", Rect2(34, y + 48, 165, 46), manage.bind("discard"))
+			button("Keep", Rect2(218, y + 48, 167, 46), open_panel.bind("Item"), true, true)
+		"Energy":
+			caption("Energy   %d / %d" % [estate.state.energy, Estate.ENERGY_MAX], Vector2(34, y + 30), 18)
+			caption("Recovers one point every two minutes.", Vector2(34, y + 58), 15)
+			button("Refill for 10 gems", Rect2(34, y + 82, 352, 46), energy_reward, estate.state.gems >= 10 and estate.state.energy < Estate.ENERGY_MAX, true)
+		"Shop":
+			picture("sprite_5_5", Rect2(144, y, 132, 132))
+			caption("Lantern Collection", Vector2(34, y + 162), 20)
+			caption("Adds golden lanterns around your island.", Vector2(34, y + 193), 14)
+			var label := "Owned" if store.owned else "Buy · %s" % store.price
+			if not store.owned and store.price.is_empty():
+				label = "Store price unavailable"
+			button(label, Rect2(34, y + 213, 352, 48), store.buy, not store.owned and not store.price.is_empty() and not store.busy, true)
+			button("Restore purchases", Rect2(34, y + 271, 352, 48), store.restore, store.platform_store != null)
+			if Time.get_ticks_msec() < status_until:
+				caption(status, Vector2(34, y + 351), 13)
+		"Settings":
+			button("Sound on" if estate.state.sound else "Sound off", Rect2(34, y, 352, 46), toggle_sound)
+
+func draw_island(y: float) -> void:
+	cover("island", Rect2(30, y, 360, 393))
+	var phase := int(estate.state.restored)
+	cover("island_restored", Rect2(30, y, 360, 393), Color(1, 1, 1, float(phase) / Estate.ROOMS.size()))
+	for index in range(phase + (4 if store.owned else 0)):
+		var x := 170.0 + cos(index * 2.4) * index * 8
+		var light := .74 + sin(clock * 2 + index) * .24
+		picture("sprite_5_5", Rect2(x, y + 225 + sin(index * 2.4) * 26, 31, 31), Color(1, 1, 1, light))
+	var index := int(estate.state.restored)
+	caption("Restored   %d / %d" % [index, Estate.ROOMS.size()], Vector2(34, y + 425), 17)
+	if index < Estate.ROOMS.size():
+		button("Restore %s   ·   %d coins" % [Estate.ROOMS[index], Estate.COSTS[index]],
+			Rect2(34, y + 447, 352, 48), repair, estate.state.coins >= Estate.COSTS[index], true)
+
+func draw_item(y: float) -> void:
+	if selected < 0 or estate.state.board[selected] == null:
+		return
+	var piece: Dictionary = estate.state.board[selected]
+	piece_art(piece, Rect2(151, y, 118, 118))
+	var name: String = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
+	caption(name, Vector2(34, y + 148), 20)
+	if piece.lock != 0:
+		caption("Unlock this tile on the board.", Vector2(34, y + 182), 15)
+	elif piece.kind == "generator":
+		caption("Tier %d  ·  %d energy per use" % [piece.level + 1, piece.level + 1], Vector2(34, y + 179), 15)
+		if piece.level < 2:
+			var cost := 160 * (int(piece.level) + 1)
+			button("Upgrade for %d coins" % cost, Rect2(34, y + 200, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
+	else:
+		button("Store", Rect2(34, y + 174, 352, 46), manage.bind("store"), estate.state.storage.size() < Estate.STORAGE_MAX, true)
+		button("Sell for %d coins" % (2 * (1 << int(piece.level))), Rect2(34, y + 229, 352, 46), manage.bind("sell"))
+		button("Discard", Rect2(34, y + 284, 352, 46), open_panel.bind("Discard item"))
+
+func draw_scene(height: float) -> void:
+	var target := Rect2(0, 0, 420, height * .65)
+	var drift := sin(clock * .22) * 9
+	cover("story%d" % chapter, target.grow(10 + drift))
+	var y := height * .59
+	style(Rect2(14, y, 392, height - y - 18), INK, Color("#c49963"), 19)
+	caption(TITLES[chapter], Vector2(30, y + 43), 21, GOLD)
+	var paragraph := TextParagraph.new()
+	paragraph.width = 348
+	paragraph.add_string(LINES[chapter][line], ThemeDB.fallback_font, 17)
+	paragraph.draw(get_canvas_item(), Vector2(35, y + 65), PAPER)
+	button("Continue" if line < LINES[chapter].size() - 1 else "Back to the board", Rect2(34, height - 84, 352, 48), advance_scene, true, true)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed and active_touch == -1:
+			active_touch = event.index
+			start_pointer(event.position)
+		elif not event.pressed and event.index == active_touch:
+			active_touch = -1
+			if event.canceled:
+				cancel_pointer()
+			else:
+				pointer = (event.position - offset) / layout_scale
+				release()
+	elif event is InputEventScreenDrag and event.index == active_touch:
+		move_pointer(event.position)
+	elif event is InputEventMouseMotion and active_touch == -1:
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT == 0 and pressed >= 0:
+			cancel_pointer()
+		move_pointer(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and active_touch == -1:
+		if event.pressed:
+			start_pointer(event.position)
+		else:
+			pointer = (event.position - offset) / layout_scale
+			release()
+
+func start_pointer(position_on_screen: Vector2) -> void:
+	pointer = (position_on_screen - offset) / layout_scale
+	held_at = pointer
+	pressed = cell_at(pointer) if panel == "" else -1
+	dragging = false
+
+func move_pointer(position_on_screen: Vector2) -> void:
+	pointer = (position_on_screen - offset) / layout_scale
+	if pressed >= 0 and pointer.distance_to(held_at) > 7:
+		var piece = estate.state.board[pressed]
+		dragging = piece != null and piece.lock == 0
+
+func cancel_pointer() -> void:
+	pressed = -1
+	dragging = false
+
+func release() -> void:
+	var source := pressed
+	pressed = -1
+	if dragging:
+		dragging = false
+		var target := cell_at(pointer)
+		var action := estate.move(source, target)
+		if action != "":
+			selected = target
+			if action == "merge":
+				celebrate(target)
+		return
+	if pointer.distance_to(held_at) > 12:
+		return
+	for entry in actions:
+		if entry.rect.has_point(pointer):
+			entry.call.call()
+			return
+	if source >= 0 and source == cell_at(pointer) and panel == "":
+		selected = source
+		var piece = estate.state.board[source]
+		if piece != null and piece.kind == "generator":
+			if estate.spawn(source, Estate.now()):
+				play_sound("tap")
+			else:
+				notify_player("Make space on the board or wait for energy.")
+
+func open_panel(name: String) -> void:
+	panel = name
+
+func show_scene(index: int) -> void:
+	chapter = index
+	line = 0
+	panel = "Scene"
+
+func advance_scene() -> void:
+	line += 1
+	if line >= LINES[chapter].size():
+		estate.state.seen = maxi(estate.state.seen, chapter + 1)
+		estate.save()
+		open_panel("")
+
+func repair() -> void:
+	if estate.restore():
+		play_sound("reward")
+		var progress := int(estate.state.restored)
+		if progress < TITLES.size() and estate.state.seen <= progress:
+			show_scene(progress)
+
+func manage(action: String) -> void:
+	if estate.manage(selected, action):
+		play_sound("tap")
+		if action != "upgrade":
+			selected = -1
+			open_panel("")
+
+func retrieve(index: int) -> void:
+	if estate.withdraw(index):
+		play_sound("tap")
+
+func fulfill(slot: int) -> void:
+	if estate.deliver(slot):
+		play_sound("reward")
+		notify_player("Order delivered. Coins added.")
+
+func reward_period(index: int) -> void:
+	if estate.claim_period(index):
+		play_sound("reward")
+
+func login_reward() -> void:
+	if estate.claim_login(Estate.now()):
+		play_sound("reward")
+
+func achievement_reward() -> void:
+	if estate.claim_achievement():
+		play_sound("reward")
+
+func energy_reward() -> void:
+	if estate.refill(Estate.now()):
+		play_sound("reward")
+
+func toggle_sound() -> void:
+	estate.state.sound = not estate.state.sound
+	if estate.state.sound:
+		_resume_music()
+	else:
+		music.stop()
+		effect.stop()
+	estate.save()
+
+func celebrate(index: int) -> void:
+	burst_index = index
+	burst_time = .85
+	play_sound("merge")
+
+func notify_player(message: String) -> void:
+	status = message
+	status_until = Time.get_ticks_msec() + 3200
+
+func save_ownership() -> void:
+	estate.state.lantern_collection = store.owned
+	estate.save()
+	if store.owned:
+		play_sound("reward")

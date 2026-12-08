@@ -1,0 +1,268 @@
+extends RefCounted
+
+const COLS = 7
+const ROWS = 9
+const CAPACITY = COLS * ROWS
+const ENERGY_MAX = 100
+const ENERGY_INTERVAL = 120
+const STORAGE_MAX = 16
+const CHAINS = [
+	["Flour", "Dough", "Bread roll", "Croissant", "Berry tart", "Celebration cake"],
+	["Coffee beans", "Ground coffee", "Espresso", "Latte", "Iced mocha", "Coffee service"],
+	["Seeds", "Seedling", "Houseplant", "Tulip", "Bouquet", "Rose planter"],
+	["Thread", "Fabric", "Pincushion", "Patchwork", "Embroidered pouch", "Quilt"],
+	["Yarn ball", "Yarn skein", "Felt mouse", "Toy fish", "Kitten bed", "Cat tower"],
+]
+const GENERATORS = ["Bakery oven", "Espresso machine", "Garden kit", "Sewing machine", "Mochi"]
+const ROOMS = ["Front steps", "Pantry", "Kitchen", "Garden", "Craft room", "Guest room", "Veranda", "Lighthouse"]
+const COSTS = [75, 140, 260, 420, 640, 900, 1200, 1600]
+const GOALS = [10, 75, 300]
+const PERIOD_REWARDS = [3, 12, 35]
+const ACHIEVEMENTS = [10, 50, 150, 500, 1500, 5000]
+const SAVE = "user://estate-v1.json"
+
+var state: Dictionary
+var persistent: bool
+
+func _init(save_to_disk := true):
+	persistent = save_to_disk
+	state = fresh()
+	if persistent:
+		for path in [SAVE, SAVE + ".bak"]:
+			if FileAccess.file_exists(path):
+				var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+				if parsed is Dictionary and parsed.get("version") == 1 and parsed.get("board", []).size() == CAPACITY:
+					state = parsed
+					break
+	tick(now())
+
+static func now() -> int:
+	return int(Time.get_unix_time_from_system())
+
+static func item(chain: int, level := 0) -> Dictionary:
+	return {"chain": chain, "level": level, "kind": "item", "lock": 0}
+
+static func fresh() -> Dictionary:
+	var board: Array = []
+	board.resize(CAPACITY)
+	for chain in range(GENERATORS.size()):
+		board[chain + 1] = {"chain": chain, "level": 0, "kind": "generator", "lock": 0}
+	board[22] = item(0)
+	board[23] = item(0)
+	board[24] = item(0, 1)
+	board[24].lock = 2
+	board[30] = item(1)
+	board[30].lock = 1
+	board[35] = item(2)
+	board[35].lock = 1
+	return {"version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
+		"coins": 25, "gems": 10, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
+		"tutorial": 0, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
+		"sound": true, "order_ids": [0, 1, 2], "next_order": 3}
+
+func save() -> void:
+	if not persistent:
+		return
+	var temp = SAVE + ".tmp"
+	var file = FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		push_error("Nestoria save could not open temporary file.")
+		return
+	file.store_string(JSON.stringify(state))
+	file.close()
+	var absolute = ProjectSettings.globalize_path(SAVE)
+	if FileAccess.file_exists(SAVE):
+		DirAccess.copy_absolute(absolute, absolute + ".bak")
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), absolute) != OK:
+		push_error("Nestoria save could not replace live file.")
+
+func tick(time: int) -> bool:
+	var changed := false
+	if state.energy < ENERGY_MAX:
+		var gained := maxi(0, time - int(state.energy_clock)) / ENERGY_INTERVAL
+		if gained > 0:
+			state.energy = mini(ENERGY_MAX, int(state.energy) + gained)
+			state.energy_clock = time if state.energy == ENERGY_MAX else int(state.energy_clock) + gained * ENERGY_INTERVAL
+			changed = true
+	var day := time / 86400
+	var date := Time.get_date_dict_from_unix_time(time)
+	var keys := [day, (day + 3) / 7, date.year * 12 + date.month]
+	for period in range(keys.size()):
+		if state.periods[period].get("key", -1) != keys[period]:
+			state.periods[period] = {"key": keys[period], "count": 0, "claimed": false}
+			changed = true
+	if changed:
+		save()
+	return changed
+
+func spawn(index: int, time: int) -> bool:
+	if not valid(index):
+		return false
+	var source = state.board[index]
+	if source == null or source.kind != "generator":
+		return false
+	tick(time)
+	var free := empty_near(index)
+	var cost := 1 + int(source.level)
+	if free == -1 or state.energy < cost:
+		return false
+	if state.energy == ENERGY_MAX:
+		state.energy_clock = time
+	state.energy -= cost
+	state.board[free] = item(source.chain, randi_range(0, int(source.level)))
+	save()
+	return true
+
+func empty_near(index: int) -> int:
+	var best := -1
+	var distance := CAPACITY
+	for other in range(CAPACITY):
+		if state.board[other] == null:
+			var steps := absi(other % COLS - index % COLS) + absi(other / COLS - index / COLS)
+			if steps < distance:
+				best = other
+				distance = steps
+	return best
+
+func valid(index: int) -> bool:
+	return index >= 0 and index < CAPACITY
+
+func move(from: int, to: int) -> String:
+	if not valid(from) or not valid(to) or from == to:
+		return ""
+	var source = state.board[from]
+	var target = state.board[to]
+	if source == null or source.lock != 0:
+		return ""
+	var action := "move"
+	if target != null:
+		if source.kind != "item" or target.kind != "item" or target.lock == 1:
+			return ""
+		if source.chain != target.chain or source.level != target.level or source.level >= CHAINS[source.chain].size() - 1:
+			return ""
+		state.board[to] = item(source.chain, int(source.level) + 1)
+		state.merges += 1
+		state.tutorial = maxi(state.tutorial, 1)
+		tick(now())
+		for period in state.periods:
+			period.count += 1
+		for neighbor in [to - COLS, to + COLS, to - 1 if to % COLS else -1, to + 1 if to % COLS < COLS - 1 else -1]:
+			if valid(neighbor) and state.board[neighbor] != null and state.board[neighbor].lock == 1:
+				state.board[neighbor].lock = 0
+		action = "merge"
+	else:
+		state.board[to] = source
+	state.board[from] = null
+	save()
+	return action
+
+func order(slot: int) -> Dictionary:
+	var id := int(state.order_ids[slot])
+	var chain := id % CHAINS.size()
+	var level := mini(CHAINS[chain].size() - 1, 1 + id / 9)
+	var quantity := mini(3, 1 + id / 45)
+	return {"chain": chain, "level": level, "quantity": quantity, "coins": (18 + 12 * (1 << level)) * quantity}
+
+func order_matches(request: Dictionary) -> Array[int]:
+	var matches: Array[int] = []
+	for index in range(CAPACITY):
+		var piece = state.board[index]
+		if piece != null and piece.kind == "item" and piece.lock == 0 and piece.chain == request.chain and piece.level == request.level:
+			matches.append(index)
+	return matches
+
+func deliver(slot: int) -> bool:
+	var request := order(slot)
+	var matches := order_matches(request)
+	if matches.size() < request.quantity:
+		return false
+	for index in range(request.quantity):
+		state.board[matches[index]] = null
+	state.coins += request.coins
+	state.delivered += 1
+	state.tutorial = maxi(state.tutorial, 2)
+	state.order_ids[slot] = state.next_order
+	state.next_order += 1
+	save()
+	return true
+
+func manage(index: int, action: String) -> bool:
+	if not valid(index):
+		return false
+	var piece = state.board[index]
+	if piece == null or piece.lock != 0:
+		return false
+	if action == "upgrade" and piece.kind == "generator" and piece.level < 2:
+		var cost := 160 * (1 + int(piece.level))
+		if state.coins < cost:
+			return false
+		state.coins -= cost
+		piece.level += 1
+	elif piece.kind == "item" and action in ["store", "sell", "discard"]:
+		if action == "store":
+			if state.storage.size() >= STORAGE_MAX:
+				return false
+			state.storage.append(piece)
+		if action == "sell":
+			state.coins += 2 * (1 << int(piece.level))
+		state.board[index] = null
+	else:
+		return false
+	save()
+	return true
+
+func withdraw(index: int) -> bool:
+	var free := empty_near(31)
+	if free == -1 or index < 0 or index >= state.storage.size():
+		return false
+	state.board[free] = state.storage.pop_at(index)
+	save()
+	return true
+
+func restore() -> bool:
+	var index := int(state.restored)
+	if index >= COSTS.size() or state.coins < COSTS[index]:
+		return false
+	state.coins -= COSTS[index]
+	state.restored += 1
+	save()
+	return true
+
+func claim_period(index: int) -> bool:
+	tick(now())
+	var period: Dictionary = state.periods[index]
+	if period.claimed or period.count < GOALS[index]:
+		return false
+	period.claimed = true
+	state.gems += PERIOD_REWARDS[index]
+	save()
+	return true
+
+func claim_login(time: int) -> bool:
+	var day := time / 86400
+	if day <= state.login_day:
+		return false
+	state.streak = mini(7, int(state.streak) + 1) if state.login_day == day - 1 else 1
+	state.login_day = day
+	state.coins += 20 + 10 * state.streak
+	state.gems += state.streak
+	save()
+	return true
+
+func claim_achievement() -> bool:
+	var index := int(state.achievements)
+	if index >= ACHIEVEMENTS.size() or state.merges < ACHIEVEMENTS[index]:
+		return false
+	state.achievements += 1
+	state.gems += 5 * int(state.achievements)
+	save()
+	return true
+
+func refill(time: int) -> bool:
+	if state.gems < 10 or state.energy >= ENERGY_MAX:
+		return false
+	state.gems -= 10
+	state.energy = ENERGY_MAX
+	state.energy_clock = time
+	save()
+	return true
