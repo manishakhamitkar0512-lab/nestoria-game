@@ -17,7 +17,7 @@ The last command uses an isolated save directory because it deliberately corrupt
 
 ## Android
 
-Install matching Godot export templates, a supported JDK, Android SDK Platform 36 and Build Tools 36. Set the SDK paths in Godot Editor Settings. The included official Google Play Billing 3.3.0 addon is enabled for Gradle exports.
+Install matching Godot export templates, a full JDK with `javac` (JDK 21 is suitable), Android SDK Platform 36 and Build Tools 36.1.0. Set the SDK paths in Godot Editor Settings. The included official Google Play Billing 3.3.0 addon is enabled for Gradle exports.
 
 ```sh
 mkdir -p exports
