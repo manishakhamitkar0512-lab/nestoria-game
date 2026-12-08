@@ -47,6 +47,7 @@ var clock := 0.0
 var scene_started := 0.0
 var repair_started := -10.0
 var repair_animation := -1
+var pending_repair_scene := -1
 var camera_focus := Vector2(.5, .5)
 var second := -1
 var store := Store.new()
@@ -104,9 +105,16 @@ func _notification(what: int) -> void:
 		active_touch = -1
 		cancel_pointer()
 		estate.save()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		store.refresh_after_resume()
 
 func _process(delta: float) -> void:
 	clock += delta
+	if pending_repair_scene >= 0 and clock - repair_started >= 1.35:
+		var chapter_to_show := pending_repair_scene
+		pending_repair_scene = -1
+		if panel == "Island":
+			show_scene(chapter_to_show)
 	var time := Estate.now()
 	if time != second:
 		second = time
@@ -333,7 +341,9 @@ func draw_overlay(height: float) -> void:
 			var label := "Owned" if store.owned else "Buy · %s" % store.price
 			if not store.owned and store.price.is_empty():
 				label = "Store price unavailable"
-			button(label, Rect2(34, y + 213, 352, 48), store.buy, not store.owned and not store.price.is_empty() and not store.busy, true)
+			if store.android_payment_pending:
+				label = "Payment pending"
+			button(label, Rect2(34, y + 213, 352, 48), store.buy, not store.owned and not store.price.is_empty() and not store.busy and not store.android_payment_pending, true)
 			button("Restore purchases", Rect2(34, y + 271, 352, 48), store.restore, store.platform_store != null and not store.restoring)
 			if Time.get_ticks_msec() < status_until:
 				caption(status, Vector2(34, y + 351), 13)
@@ -371,7 +381,7 @@ func draw_island(y: float) -> void:
 	caption("Restored   %d / %d" % [phase, Estate.ROOMS.size()], Vector2(34, y + 449), 17)
 	if phase < Estate.ROOMS.size():
 		button("Restore %s   ·   %d coins" % [Estate.ROOMS[phase], Estate.COSTS[phase]],
-			Rect2(34, y + 469, 352, 48), repair, estate.state.coins >= Estate.COSTS[phase], true)
+			Rect2(34, y + 469, 352, 48), repair, estate.state.coins >= Estate.COSTS[phase] and pending_repair_scene < 0, true)
 
 func draw_item(y: float) -> void:
 	if selected < 0 or estate.state.board[selected] == null:
@@ -496,13 +506,13 @@ func advance_scene() -> void:
 		open_panel("")
 
 func repair() -> void:
-	if estate.restore():
+	if pending_repair_scene < 0 and estate.restore():
 		repair_animation = int(estate.state.restored) - 1
 		repair_started = clock
 		play_sound("reward")
 		var progress := int(estate.state.restored)
 		if progress < TITLES.size() and estate.state.seen <= progress:
-			show_scene(progress)
+			pending_repair_scene = progress
 
 func manage(action: String) -> void:
 	if estate.manage(selected, action):

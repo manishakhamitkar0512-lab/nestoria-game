@@ -7,6 +7,7 @@ signal store_message(message: String)
 var price := ""
 var owned := false
 var busy := false
+var android_payment_pending := false
 var restoring := false
 var platform_store: Object
 var purchase_option := ""
@@ -76,7 +77,7 @@ func _handle_ios_event(event: Dictionary) -> void:
 					store_message.emit("The App Store could not restore purchases.")
 
 func buy() -> void:
-	if platform_store == null or price.is_empty() or owned or busy:
+	if platform_store == null or price.is_empty() or owned or busy or android_payment_pending:
 		return
 	busy = true
 	if OS.get_name() == "Android":
@@ -103,6 +104,10 @@ func restore() -> void:
 		restoring = platform_store.restore_purchases() == OK
 		if not restoring:
 			store_message.emit("The App Store could not start purchase restoration.")
+
+func refresh_after_resume() -> void:
+	if OS.get_name() == "Android" and platform_store != null and not busy:
+		restore()
 
 func _android_connected() -> void:
 	platform_store.queryProductDetails(PackedStringArray([PRODUCT]), "inapp")
@@ -134,6 +139,7 @@ func _android_catalog(response: Dictionary) -> void:
 
 func _android_inventory(response: Dictionary) -> void:
 	if response.get("response_code") == 0:
+		android_payment_pending = false
 		_set_owned(_android_accept(response.get("purchases", [])))
 
 func _android_updated(response: Dictionary) -> void:
@@ -156,14 +162,17 @@ func _android_accept(purchases: Array) -> bool:
 		if PRODUCT not in purchase.get("product_ids", []):
 			continue
 		if purchase.get("purchase_state") == 2:
+			android_payment_pending = true
 			store_message.emit("Payment is pending.")
 		if purchase.get("purchase_state") != 1:
 			continue
 		found = true
 		if not purchase.get("is_acknowledged", false):
 			var token: String = purchase.get("purchase_token", "")
-			if not token.is_empty():
+			if not token.is_empty() and platform_store != null:
 				platform_store.acknowledgePurchase(token)
+	if found:
+		android_payment_pending = false
 	return found
 
 func _android_acknowledged(result: Dictionary) -> void:
