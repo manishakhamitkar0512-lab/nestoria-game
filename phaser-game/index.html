@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#152f3e">
+  <title>Nestoria · Merge &amp; Story</title>
+  <link rel="icon" href="art/icon.png">
+  <link rel="stylesheet" href="game.css">
+  <script defer src="phaser.min.js"></script>
+  <script type="module" src="game.mjs"></script>
+</head>
+<body>
+  <main class="game" id="game" aria-label="Nestoria">
+    <section id="title-screen" class="title-screen" aria-labelledby="game-title">
+      <h1 id="game-title">Nestoria <small>Merge &amp; Story</small></h1>
+      <button id="play" class="gold">Play Nestoria</button>
+    </section>
+    <section class="dashboard" id="dashboard" hidden aria-label="Merge board">
+      <header class="hud">
+        <button id="menu" class="square" aria-label="Main menu"><img src="art/customer_0.png" alt=""></button>
+        <span data-balance="energy"></span><span data-balance="stars"></span>
+        <span data-balance="coins"></span><span data-balance="gems"></span>
+      </header>
+      <div id="orders" class="orders" aria-label="Customer orders"></div>
+      <nav class="shortcuts" aria-label="Challenges">
+        <button id="daily">Daily Challenge</button>
+        <button id="trail" class="gold">Deluxe Challenge</button>
+      </nav>
+      <div class="board-area"><div id="board" aria-label="7 by 9 merge board"></div><aside id="tutorial" hidden></aside></div>
+      <p id="board-status" class="readout" aria-live="polite"></p>
+      <nav class="dock" aria-label="Game controls">
+        <button id="island">Island</button><button id="storage">Storage</button><button id="item" disabled>Item info</button>
+      </nav>
+    </section>
+    <section id="reward-trail" class="reward-trail" aria-label="Deluxe Challenge" hidden>
+      <header class="trail-hero">
+        <button id="trail-back" class="trail-back" aria-label="Back to the merge board">←</button>
+        <div class="trail-heading"><p>5-Day Merge</p><h2>Lantern Trail</h2></div>
+      </header>
+      <div class="trail-body">
+        <section class="event-tools" aria-labelledby="day-goal">
+          <div><p id="day-goal"></p><progress id="progress" max="10" value="0" aria-label="Today's merge progress"></progress><p id="countdown"></p></div>
+          <button id="event-action" class="gold">Start challenge</button>
+        </section>
+        <div class="lane-labels"><h3>Free rewards</h3><span aria-hidden="true"></span><h3>Deluxe Pass</h3></div>
+        <ol id="milestones" class="milestones" aria-label="Reward milestones"></ol>
+        <p id="trail-notice" class="trail-notice" aria-live="polite"></p>
+      </div>
+    </section>
+    <dialog id="sheet" aria-labelledby="sheet-title">
+      <form method="dialog"><button class="sheet-close" aria-label="Close">×</button></form>
+      <h2 id="sheet-title"></h2><div id="sheet-content"></div>
+    </dialog>
+  </main>
+</body>
+</html>

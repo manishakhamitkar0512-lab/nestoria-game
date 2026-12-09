@@ -4,12 +4,14 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.cjs",
-    "native:sync": "npm run build && cap sync"
+    "native:sync": "npm run build && cap sync",
+    "test": "node --test phaser-game/*.test.mjs"
   },
   "dependencies": {
-    "@capacitor/core": "^7.0.0",
     "@capacitor/android": "^7.0.0",
-    "@capacitor/ios": "^7.0.0"
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "phaser": "3.90.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0"
