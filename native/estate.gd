@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Collection = preload("res://collection.gd")
+
 const COLS = 7
 const ROWS = 9
 const CAPACITY = COLS * ROWS
@@ -34,6 +36,7 @@ const SAVE = "user://estate-v1.json"
 var state: Dictionary
 var persistent: bool
 var held_bubble := -1
+var pack_random := RandomNumberGenerator.new()
 
 func _init(save_to_disk := true):
 	persistent = save_to_disk
@@ -49,6 +52,8 @@ func _init(save_to_disk := true):
 		for index in range(int(state.restored)):
 			spent += COSTS[index]
 		state.snow_stars = maxi(0, int(state.delivered) * 10 - spent)
+	if not state.has("collection"):
+		state.collection = Collection.fresh()
 	if not state.has("storage_slots"):
 		state.storage_slots = STORAGE_MAX
 	tick(now())
@@ -61,7 +66,7 @@ static func read_save(path: String) -> Dictionary:
 		return {}
 	var defaults := fresh()
 	for key in defaults:
-		if key in ["snow_stars", "storage_slots"] and not decoded.has(key):
+		if key in ["snow_stars", "storage_slots", "collection"] and not decoded.has(key):
 			continue
 		if not decoded.has(key):
 			return {}
@@ -137,6 +142,10 @@ static func read_save(path: String) -> Dictionary:
 		for count in event.counts:
 			if not (count is int or count is float) or count < 0 or count > EVENT_GOAL or count != floor(count):
 				return {}
+	if decoded.has("collection"):
+		if not Collection.valid(decoded.collection):
+			return {}
+		Collection.compact(decoded.collection)
 	return decoded
 
 static func now() -> int:
@@ -166,7 +175,7 @@ static func fresh() -> Dictionary:
 	return {"snow_stars": 0, "storage_slots": STORAGE_START, "version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
 		"coins": 25, "gems": 10, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
 		"tutorial": 0, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
-		"sound": true, "order_ids": [0, 1, 2], "next_order": 3}
+		"collection": Collection.fresh(), "sound": true, "order_ids": [0, 1, 2], "next_order": 3}
 
 func save() -> void:
 	if not persistent:
@@ -290,6 +299,8 @@ func move(from: int, to: int) -> String:
 	state.board[to] = item(source.chain, int(source.level) + 1)
 	state.board[from] = null
 	state.merges += 1
+	if int(state.merges) % 20 == 0:
+		Collection.award(state.collection, "Common")
 	record_event_merge(time)
 	state.tutorial = maxi(state.tutorial, 1)
 	for period in state.periods:
@@ -380,6 +391,9 @@ func deliver(slot: int) -> bool:
 	state.coins += request.coins
 	state.snow_stars += request.stars
 	state.delivered += 1
+	if int(state.delivered) % 3 == 0:
+		var cycle := ["Common", "Great", "Rare", "XL Great", "XL Rare", "Advanced"]
+		Collection.award(state.collection, cycle[(int(state.delivered) / 3 - 1) % cycle.size()])
 	state.tutorial = maxi(state.tutorial, 2)
 	state.order_ids[slot] = state.next_order
 	state.next_order += 1
@@ -455,6 +469,7 @@ func claim_period(index: int) -> bool:
 		return false
 	period.claimed = true
 	state.gems += PERIOD_REWARDS[index]
+	Collection.award(state.collection, ["Great", "XL Epic", "XL Legendary"][index])
 	save()
 	return true
 
@@ -480,6 +495,7 @@ func claim_achievement() -> bool:
 		return false
 	state.achievements += 1
 	state.gems += 5 * int(state.achievements)
+	Collection.award(state.collection, ["Rare", "Epic", "Legendary", "Golden Joker", "Super", "Super Joker"][index])
 	save()
 	return true
 
@@ -522,6 +538,10 @@ func claim_event_reward(day: int, deluxe := false) -> bool:
 		return false
 	event[key] = int(event[key]) | (1 << day)
 	state.gems += DELUXE_GEMS if deluxe else EVENT_GEMS
+	if not deluxe:
+		Collection.award(state.collection, ["Advanced Puzzle", "Premium Puzzle", "Superb Puzzle", "Premium", "Diamond Puzzle"][day])
+	elif day == EVENT_DAYS - 1:
+		Collection.award(state.collection, "Diamond")
 	save()
 	return true
 
@@ -538,3 +558,54 @@ func grant_ad_reward() -> bool:
 	state.gems += AD_GEMS
 	save()
 	return true
+
+func puzzle_event_active(time: int) -> bool:
+	var day := event_day(time)
+	return day >= 0 and day < EVENT_DAYS
+
+func open_pack(pack: String, time: int) -> Dictionary:
+	var result := Collection.open(state.collection, pack, puzzle_event_active(time), pack_random)
+	if not result.is_empty():
+		save()
+	return result
+
+func use_joker(id: int) -> bool:
+	var book: Dictionary = state.collection
+	if id < 0 or id >= Collection.CARD_COUNT or book.cards.has(id) or book.jokers < 1:
+		return false
+	book.jokers -= 1
+	book.cards.append(id)
+	save()
+	return true
+
+func claim_collection_set(index: int) -> bool:
+	var book: Dictionary = state.collection
+	if index < 0 or index >= Collection.SET_NAMES.size():
+		return false
+	var flag := 1 << index
+	if (int(book.sets_claimed) & flag) != 0 or Collection.set_count(book, index) != Collection.RARITIES:
+		return false
+	book.sets_claimed = int(book.sets_claimed) | flag
+	state.gems += Collection.SET_REWARD
+	save()
+	return true
+
+func claim_puzzle_collection() -> bool:
+	var book: Dictionary = state.collection
+	if book.puzzle_claimed or book.puzzles.size() != Collection.PUZZLE_COUNT:
+		return false
+	book.puzzle_claimed = true
+	state.gems += Collection.PUZZLE_REWARD
+	save()
+	return true
+
+func collect_pack_energy(time: int) -> int:
+	tick(time)
+	var amount := mini(int(state.collection.energy), ENERGY_MAX - int(state.energy))
+	if amount > 0:
+		state.collection.energy -= amount
+		state.energy += amount
+		if state.energy == ENERGY_MAX:
+			state.energy_clock = time
+		save()
+	return amount

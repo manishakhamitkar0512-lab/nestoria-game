@@ -3,6 +3,8 @@ extends Control
 const Store = preload("res://store.gd")
 const RewardedAds = preload("res://rewarded_ads.gd")
 const Estate = preload("res://estate.gd")
+const Collection = preload("res://collection.gd")
+const PACK_COLORS = [Color("#3c788d"), Color("#457a54"), Color("#446bb1"), Color("#805093"), Color("#a66a36")]
 const Enamel = preload("res://enamel.gd")
 const INK = Color("#163b49")
 const PAPER = Color("#fff3d8")
@@ -13,12 +15,14 @@ const CREAM = Color("#f6dfae")
 const TEAL = Color("#286f76")
 const BODY = Color("#523a34")
 const PANEL_HEIGHTS = {
-	"Menu": 592, "Shop": 598, "Story": 392, "Daily challenge": 432,
+	"Menu": 658, "Shop": 598, "Story": 392, "Daily challenge": 432,
 	"Weekly challenge": 432, "Monthly challenge": 432, "Energy": 388,
 	"Daily reward": 452, "Achievements": 452, "Bonus reward": 464,
 	"Bonus bubble": 408, "Discard item": 190, "Settings": 145,
 	"Item": 540, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
 	"Island": 610, "Storage": 570,
+	"Card Album": 612, "Card Packs": 630, "Pack Odds": 625, "Pack Opened": 612,
+	"Island Puzzle": 612, "Collection Card": 442,
 }
 const REPAIR_ART = [
 	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
@@ -53,6 +57,11 @@ var pointer := Vector2.ZERO
 var dragging := false
 var active_touch := -1
 var panel := ""
+var pack_group := 0
+var inspected_pack := Collection.COMMON
+var inspected_card := 0
+var pack_reveal: Dictionary = {}
+var pack_opened_at := 0.0
 var chapter := 0
 var line := 0
 var status := ""
@@ -89,7 +98,7 @@ func _ready() -> void:
 	bold.base_font = ThemeDB.fallback_font
 	bold.variation_embolden = .46
 	ui_font = bold
-	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2"]:
+	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2", "pack_art"]:
 		load_art(path)
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
@@ -114,7 +123,7 @@ func _ready() -> void:
 		show_scene(0)
 
 func load_art(name: String) -> void:
-	var extension := "png" if name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
+	var extension := "png" if name == "pack_art" or name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
 	var path := "res://art/%s.%s" % [name, extension]
 	if ResourceLoader.exists(path):
 		textures[name] = load(path)
@@ -403,6 +412,18 @@ func draw_overlay(height: float) -> void:
 	match panel:
 		"Menu":
 			draw_main_menu(y)
+		"Card Album":
+			draw_album(y)
+		"Card Packs":
+			draw_packs(y)
+		"Pack Odds":
+			draw_pack_odds(y)
+		"Pack Opened":
+			draw_pack_reveal(y)
+		"Island Puzzle":
+			draw_puzzle(y)
+		"Collection Card":
+			draw_collection_card(y)
 		"5-Day Merge Challenge", "Deluxe Pass":
 			draw_merge_event(y, panel == "Deluxe Pass")
 		"Bonus reward":
@@ -503,6 +524,215 @@ func draw_main_menu(y: float) -> void:
 			picture(tile[1], Rect2(center - Vector2(31, 31), Vector2(62, 62)))
 		raised_text(tile[0], rect.position + Vector2(3, 88), 13, GOLD if deluxe else PAPER, 106)
 		actions.append({"rect": rect, "call": open_panel.bind(tile[2])})
+
+	var album := Rect2(34, y + 506, 352, 56)
+	button("Card Album", album, open_panel.bind("Card Album"))
+	picture("pack_art", Rect2(105, album.position.y + 2, 52, 52))
+	var total := 0
+	for count in estate.state.collection.packs.values():
+		total += int(count)
+	if total > 0:
+		raised_text("%d ready" % total, album.position + Vector2(263, 33), 13, GOLD, 80)
+
+func collection_tab(destination: String, y: float) -> void:
+	var destinations := ["Card Album", "Card Packs", "Island Puzzle"]
+	var labels := ["Album", "Packs", "Puzzle"]
+	for index in range(destinations.size()):
+		button(labels[index], Rect2(34 + index * 119, y, 113, 38),
+			open_panel.bind(destinations[index]), true, destination == destinations[index])
+
+func draw_album(y: float) -> void:
+	collection_tab(panel, y)
+	var book: Dictionary = estate.state.collection
+	caption("%d / %d cards" % [book.cards.size(), Collection.CARD_COUNT], Vector2(38, y + 65), 16)
+	if book.jokers > 0:
+		caption("%d Jokers available" % book.jokers, Vector2(231, y + 65), 14, BODY, 153, HORIZONTAL_ALIGNMENT_RIGHT)
+	for index in range(Collection.SET_NAMES.size()):
+		var top := y + 78 + index * 146
+		finish_surface(Rect2(34, top, 352, 139), CREAM, BRASS)
+		caption(Collection.SET_NAMES[index], Vector2(43, top + 24), 15)
+		var count := Collection.set_count(book, index)
+		var claimed := (int(book.sets_claimed) & (1 << index)) != 0
+		var label := "%d / %d" % [count, Collection.RARITIES]
+		if claimed:
+			label = "Claimed"
+		elif count == Collection.RARITIES:
+			label = "Claim %d gems" % Collection.SET_REWARD
+		button(label, Rect2(262, top + 5, 113, 28), claim_set.bind(index), not claimed and count == Collection.RARITIES, true)
+		for rarity in range(Collection.RARITIES):
+			var id := index * Collection.RARITIES + rarity
+			var rect := Rect2(42 + rarity * 68, top + 42, 63, 88)
+			var owned: bool = book.cards.has(id)
+			draw_album_card(id, rect, owned)
+			if owned or book.jokers > 0:
+				actions.append({"rect": rect, "call": inspect_card.bind(id)})
+
+func draw_album_card(id: int, rect: Rect2, visible_card: bool) -> void:
+	var chain: int = Collection.CARD_CHAINS[id / Collection.RARITIES]
+	var rarity := id % Collection.RARITIES
+	finish_surface(rect, PACK_COLORS[rarity] if visible_card else Color("#80776d"), GOLD if visible_card else Color("#a99a8f"), false)
+	var side := minf(rect.size.x - 6, rect.size.y - 25)
+	var art := Rect2(rect.position + Vector2((rect.size.x - side) / 2, 4), Vector2.ONE * side)
+	if visible_card:
+		picture("sprite_%d_%d" % [chain, rarity], art)
+	else:
+		raised_text("?", art.position + Vector2(0, art.size.y * .7), 21, PAPER, art.size.x)
+	raised_text("%d★" % (rarity + 1), rect.position + Vector2(0, rect.size.y - 8), 13, GOLD, rect.size.x)
+
+func inspect_card(id: int) -> void:
+	inspected_card = id
+	open_panel("Collection Card")
+
+func draw_collection_card(y: float) -> void:
+	var owned: bool = estate.state.collection.cards.has(inspected_card)
+	var rarity := inspected_card % Collection.RARITIES
+	var set_index := inspected_card / Collection.RARITIES
+	var chain: int = Collection.CARD_CHAINS[set_index]
+	draw_album_card(inspected_card, Rect2(143, y + 8, 134, 157), owned)
+	caption(Estate.CHAINS[chain][rarity], Vector2(34, y + 202), 20, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+	caption(Collection.SET_NAMES[set_index], Vector2(34, y + 229), 15, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+	if not owned:
+		button("Use 1 Joker to unlock", Rect2(34, y + 248, 352, 42), redeem_joker, estate.state.collection.jokers > 0, true)
+	button("Back to album", Rect2(34, y + 306, 352, 42), open_panel.bind("Card Album"))
+
+func redeem_joker() -> void:
+	if estate.use_joker(inspected_card):
+		play_sound("reward")
+
+func claim_set(index: int) -> void:
+	if estate.claim_collection_set(index):
+		play_sound("reward")
+
+func draw_packs(y: float) -> void:
+	collection_tab(panel, y)
+	var groups := ["Standard", "XL", "Energy", "Special", "Puzzle"]
+	for index in range(groups.size()):
+		button(groups[index], Rect2(34 + index * 71, y + 52, 68, 35), choose_pack_group.bind(index), true, index == pack_group)
+	var book: Dictionary = estate.state.collection
+	var active := estate.puzzle_event_active(Estate.now())
+	for index in range(Collection.GROUPS[pack_group].size()):
+		var pack: String = Collection.GROUPS[pack_group][index]
+		var count := int(book.packs.get(pack, 0))
+		var row_y := y + 99 + index * 72
+		finish_surface(Rect2(34, row_y, 352, 65), CREAM, BRASS, false)
+		picture("pack_art", Rect2(40, row_y + 2, 61, 61), PACK_COLORS[mini(index, PACK_COLORS.size() - 1)].lightened(.7))
+		caption(pack, Vector2(107, row_y + 28), 16)
+		caption("%d ready" % count, Vector2(107, row_y + 49), 13)
+		button("ⓘ", Rect2(251, row_y + 14, 37, 37), show_pack_odds.bind(pack))
+		var usable := active or not Collection.puzzle_only(pack)
+		button("Open" if usable else "Paused", Rect2(295, row_y + 14, 82, 37), reveal_pack.bind(pack),
+			count > 0 and usable, true)
+	caption("Earn packs from orders, merges and challenges.", Vector2(37, y + 478), 13, BODY, 346, HORIZONTAL_ALIGNMENT_CENTER)
+	if int(book.energy) > 0:
+		button("Collect banked Energy · %d" % book.energy, Rect2(34, y + 495, 352, 40),
+			collect_banked_energy, estate.state.energy < Estate.ENERGY_MAX, true)
+
+func choose_pack_group(index: int) -> void:
+	pack_group = index
+
+func collect_banked_energy() -> void:
+	if estate.collect_pack_energy(Estate.now()) > 0:
+		play_sound("reward")
+
+func show_pack_odds(pack: String) -> void:
+	inspected_pack = pack
+	open_panel("Pack Odds")
+
+func draw_pack_odds(y: float) -> void:
+	var definition: Dictionary = Collection.PACKS[inspected_pack]
+	caption("%s Pack" % inspected_pack, Vector2(34, y + 24), 21)
+	caption("Each slot rolls separately. Duplicates may appear.", Vector2(34, y + 50), 13)
+	var line_y := y + 80
+	for category in ["cards", "puzzles"]:
+		var rows: Array = definition.get(category, [])
+		if rows.is_empty():
+			continue
+		var heading := "Cards" if category == "cards" else "Puzzle pieces · Only during the event"
+		finish_surface(Rect2(34, line_y - 18, 352, 24), TEAL, BRASS, false)
+		raised_text(heading, Vector2(34, line_y), 13, PAPER, 352)
+		line_y += 25
+		for index in range(rows.size()):
+			caption("%d.  %s" % [index + 1, Collection.odds_text(rows[index])], Vector2(43, line_y), 13)
+			line_y += 22
+	if definition.has("joker"):
+		caption("Bonus Joker · %d%%" % definition.joker, Vector2(43, line_y), 14)
+		line_y += 24
+	if definition.has("energy"):
+		caption("Energy · %d (70%%) or %d (30%%)" % [definition.energy[0], definition.energy[1]], Vector2(43, line_y), 14)
+		line_y += 24
+	if definition.get("diamond", false):
+		caption("Diamond piece · 100% during the event", Vector2(43, line_y), 14)
+	button("Back to packs", Rect2(34, y + 490, 352, 42), open_panel.bind("Card Packs"))
+
+func reveal_pack(pack: String) -> void:
+	var contents := estate.open_pack(pack, Estate.now())
+	if contents.is_empty():
+		return
+	pack_reveal = contents
+	pack_opened_at = clock
+	play_sound("reward")
+	open_panel("Pack Opened")
+
+func draw_pack_reveal(y: float) -> void:
+	var result := pack_reveal
+	picture("pack_art", Rect2(157, y - 4, 106, 106))
+	for index in range(5):
+		var angle := -PI / 2.0 + TAU * index / 5.0
+		var opacity := maxf(0.0, 1.0 - (clock - pack_opened_at) / .9)
+		var point := Vector2(210, y + 49) + Vector2.from_angle(angle) * (38 + 38 * (1.0 - opacity))
+		draw_circle(point, 3.0 * opacity, Color(1.0, .88, .48, opacity), true, -1, true)
+	caption("%s Pack" % result.pack, Vector2(34, y + 123), 20, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+	var start_y := y + 144
+	for index in range(result.cards.size()):
+		var draw: Dictionary = result.cards[index]
+		var rect := Rect2(43 + index % 4 * 85, start_y + index / 4 * 106, 72, 80)
+		draw_album_card(draw.id, rect, true)
+		caption("New" if draw.new else "Duplicate", rect.position + Vector2(0, 96), 11, BODY, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var reward_y := start_y + ceili(result.cards.size() / 4.0) * 106 + 15
+	if not result.puzzles.is_empty():
+		var new_pieces := 0
+		for draw in result.puzzles:
+			new_pieces += int(draw.new)
+		caption("%d puzzle pieces · %d new" % [result.puzzles.size(), new_pieces], Vector2(34, reward_y), 15)
+		reward_y += 24
+	if result.energy > 0:
+		caption("+%d Energy in your bank" % result.energy, Vector2(34, reward_y), 15)
+		reward_y += 24
+	if result.joker:
+		caption("+1 Joker · Unlock any missing card", Vector2(34, reward_y), 15)
+	button("Back to packs", Rect2(34, y + 485, 352, 42), open_panel.bind("Card Packs"), true, true)
+
+func draw_puzzle(y: float) -> void:
+	collection_tab(panel, y)
+	var pieces: Array = estate.state.collection.puzzles
+	var active := estate.puzzle_event_active(Estate.now())
+	var note := "Puzzle drops active during 5-Day Merge" if active else "Start 5-Day Merge to activate puzzle drops"
+	caption(note, Vector2(34, y + 65), 14, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+	var artwork: Texture2D = textures.get("island_restored")
+	var origin := Vector2(65, y + 80)
+	var side := 72.0
+	if artwork != null:
+		var source_size := Vector2.ONE * minf(artwork.get_width(), artwork.get_height()) / 4
+		var source_top := (artwork.get_size() - source_size * 4) / 2
+		for index in range(Collection.PUZZLE_COUNT):
+			var position := Vector2(index % 4, index / 4)
+			var rect := Rect2(origin + side * position, Vector2.ONE * side)
+			if pieces.has(index):
+				draw_texture_rect_region(artwork, rect.grow(-1), Rect2(source_top + position * source_size, source_size))
+			else:
+				finish_surface(rect.grow(-1), TEAL, BRASS, false)
+				raised_text("◆" if index == Collection.DIAMOND_PIECE else "?", rect.position + Vector2(0, 44), 20, GOLD, side)
+	caption("%d / %d pieces" % [pieces.size(), Collection.PUZZLE_COUNT], Vector2(34, y + 400), 18, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+	var claimed: bool = estate.state.collection.puzzle_claimed
+	button("Claim %d gems" % Collection.PUZZLE_REWARD if not claimed else "Claimed", Rect2(34, y + 418, 352, 46),
+		claim_puzzle_reward, not claimed and pieces.size() == Collection.PUZZLE_COUNT, true)
+	if not active:
+		button("Open 5-Day Merge", Rect2(34, y + 479, 352, 40), open_panel.bind("5-Day Merge Challenge"))
+
+func claim_puzzle_reward() -> void:
+	if estate.claim_puzzle_collection():
+		play_sound("reward")
+
 
 func menu_feature(label: String, art: String, destination: String, rect: Rect2, focus: Vector2) -> void:
 	finish_surface(rect, INK, BRASS)
@@ -881,7 +1111,10 @@ func fulfill(slot: int) -> void:
 	if estate.deliver(slot):
 		order_receipts[slot] = {"request": request, "id": id, "until": clock + 1.45}
 		play_sound("reward")
-		notify_player("+%d Snow Stars  ·  +%d coins" % [request.stars, request.coins])
+		var reward := "+%d Snow Stars  ·  +%d coins" % [request.stars, request.coins]
+		if int(estate.state.delivered) % 3 == 0:
+			reward += "  ·  +1 pack"
+		notify_player(reward)
 		var milestone: int = estate.next_ad_reward_order()
 		if estate.can_offer_ad_reward() and ads.is_available() and last_bonus_prompt != milestone:
 			last_bonus_prompt = milestone
