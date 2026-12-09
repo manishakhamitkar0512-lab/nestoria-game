@@ -25,6 +25,7 @@
       <div id="orders" class="orders" aria-label="Customer orders"></div>
       <nav class="shortcuts" aria-label="Challenges">
         <button id="daily">Daily Challenge</button>
+        <button id="festival-open">5-Day Event</button>
         <button id="trail" class="gold">Deluxe Challenge</button>
       </nav>
       <div class="board-area"><div id="board" aria-label="7 by 9 merge board"></div><aside id="tutorial" hidden></aside></div>
@@ -47,6 +48,31 @@
         <ol id="milestones" class="milestones" aria-label="Reward milestones"></ol>
         <p id="trail-notice" class="trail-notice" aria-live="polite"></p>
       </div>
+    </section>
+    <section id="festival" class="festival" aria-labelledby="festival-title" hidden>
+      <header class="festival-hero">
+        <button id="festival-back" class="trail-back" aria-label="Back to the merge board">←</button>
+        <p id="festival-clock" class="festival-clock" role="timer"></p>
+        <div class="festival-intro">
+          <p id="festival-host"></p>
+          <h2 id="festival-title"></h2>
+          <p id="festival-prompt"></p>
+        </div>
+      </header>
+      <div class="festival-toolbar">
+        <ol id="festival-chain" aria-label="Item discoveries"></ol>
+        <button id="festival-rewards" class="gold">Rewards</button>
+      </div>
+      <div id="festival-board" aria-label="6 by 7 event merge board"></div>
+      <div class="festival-controls">
+        <button id="festival-start" class="gold">Play event</button>
+        <button id="festival-remove" hidden>Remove item</button>
+        <p id="festival-status" aria-live="polite"></p>
+      </div>
+      <section class="festival-upcoming" aria-labelledby="festival-next-title">
+        <h3 id="festival-next-title">Coming next</h3>
+        <div id="festival-next"></div>
+      </section>
     </section>
     <dialog id="sheet" aria-labelledby="sheet-title">
       <form method="dialog"><button class="sheet-close" aria-label="Close">×</button></form>

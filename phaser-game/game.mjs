@@ -1,4 +1,5 @@
 import * as Estate from './estate.mjs';
+import { connectFestival } from './festival-view.mjs';
 
 const {COLS, ROWS, GOAL, DAYS, DAY} = Estate;
 const $ = id => document.getElementById(id);
@@ -331,6 +332,7 @@ function actions(items) {
   wrapper.append(...items);
   return wrapper;
 }
+const festival = connectFestival({state,save,sound,showBoard,sheet});
 function showGoal(period) {
   if (Estate.tick(state,Date.now())) save();
   const [need, gems, pack] = Estate.TARGETS[period];
@@ -347,6 +349,7 @@ function showGoal(period) {
 function showMenu() {
   sheet('Nestoria', [actions([
     control('Story', () => storyIndex()), control('Weekly Challenge', () => showGoal('Weekly')),
+    control('5-Day Event',festival.open),
     control('Monthly Challenge', () => showGoal('Monthly')), control('Deluxe Challenge',openTrail,{gold:true}),
     control('Daily Reward', dailyReward), control('Achievements', showAchievements), control('Card Packs',showPacks),
     control('Sound ' + (state.sound ? 'on' : 'off'), () => {
@@ -492,6 +495,7 @@ $('play').addEventListener('click', () => {
 }, {once:true});
 $('menu').onclick = showMenu;
 $('daily').onclick = () => showGoal('Daily');
+$('festival-open').onclick = festival.open;
 $('trail').onclick = openTrail;
 $('trail-back').onclick = showBoard;
 $('island').onclick = showIsland;
@@ -499,6 +503,7 @@ $('storage').onclick = showStorage;
 $('item').onclick = showItem;
 window.setInterval(() => {
   if ($('title-screen').hidden && Estate.tick(state, Date.now())) { save(); renderHud(); }
+  festival.sync();
   if (!$('reward-trail').hidden) {
     if (Estate.eventDay(state) !== renderedDay) renderTrail();
     else $('countdown').textContent = trailTimer(Date.now());
