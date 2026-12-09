@@ -1,4 +1,5 @@
-const {mkdirSync, readdirSync, copyFileSync} = require('node:fs');
+const {mkdirSync, readdirSync, copyFileSync, readFileSync, writeFileSync} = require('node:fs');
+const {createHash} = require('node:crypto');
 const {resolve, join} = require('node:path');
 
 const project = resolve(__dirname, '..');
@@ -15,3 +16,10 @@ copyMatching(join(project,'native','art'), join(output,'art'), /\.(png|jpg)$/);
 copyMatching(join(project,'native','audio'), join(output,'audio'), /\.wav$/);
 copyFileSync(require.resolve('phaser/dist/phaser.min.js'), join(output,'phaser.min.js'));
 copyFileSync(join(project,'node_modules','phaser','LICENSE.md'), join(output,'PHASER-LICENSE.md'));
+
+const page = join(output,'index.html');
+const html = readFileSync(page,'utf8').replace(/"(game\.css|game\.mjs)"/g,(_,file) => {
+  const revision = createHash('sha256').update(readFileSync(join(output,file))).digest('hex').slice(0,12);
+  return '"' + file + '?v=' + revision + '"';
+});
+writeFileSync(page,html);

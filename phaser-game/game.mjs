@@ -95,6 +95,9 @@ function renderHud() {
   $('event-energy-balance').textContent = 'Event Energy · ' + (state.eventEnergy ?? 0);
   $('event-energy-collect').disabled = waiting === 0;
   $('event-energy-collect').textContent = waiting ? 'Collect +' + waiting : 'Merge to earn';
+  const chestCount = Object.values(villageState.chests).reduce((sum,count)=>sum+count,0) + Number(Boolean(villageState.inbox));
+  $('chest-count').hidden = chestCount === 0;
+  $('chest-count').textContent = String(chestCount);
 }
 
 function renderOrders() {
@@ -391,6 +394,26 @@ function actions(items) {
 }
 const festival = connectFestival({state,save,sound,showBoard,sheet});
 const village = connectVillage({state,sheet,control,element,image,actions,update,sound,showMenu,art,textureName});
+function showVillageHub() {
+  const grid = element('div','','village-hub-grid');
+  const features = [
+    ['Chest cabinet','pack_art.png',village.chests],
+    ['Card Album','sprite_5_6.png',village.album],
+    ['Harbour Rally','sprite_3_5.png',village.race],
+    ['Bonus Trail','sprite_5_2.png',village.bonus],
+    ['Village shop','sprite_5_3.png',village.shop],
+    ['Market Treasures','sprite_3_4.png',village.market],
+    ['Generator Space','sprite_0_6.png',() => village.generators(showVillageHub)],
+    ['Story','story0.jpg',storyIndex],
+    ['Player Profile','customer_' + villageState.profile.avatar + '.png',village.profile],
+  ];
+  for (const [name,icon,open] of features) {
+    const tile = control(name,open);
+    tile.prepend(image(art(icon),''));
+    grid.append(tile);
+  }
+  sheet('Explore Village',[grid]);
+}
 function showGoal(period) {
   if (Estate.tick(state,Date.now())) save();
   const [need, gems, pack] = Estate.TARGETS[period];
@@ -600,7 +623,8 @@ function showPacks() {
   sheet('Card Packs',contents);
 }
 
-$('play').addEventListener('click', () => {
+function launch() {
+  if ($('title-screen').hidden) return;
   $('title-screen').hidden = true;
   $('dashboard').hidden = false;
   sound('island');
@@ -612,7 +636,13 @@ $('play').addEventListener('click', () => {
   if (Estate.tick(state,Date.now())) save();
   if (!state.introSeen) { state.introSeen = true; save(); }
   update('Tap a piece or drag two matching items together.');
-}, {once:true});
+}
+$('play').onclick = launch;
+$('explore-village').onclick = () => { launch(); showVillageHub(); };
+$('village-hub').onclick = showVillageHub;
+$('chests-shortcut').onclick = village.chests;
+$('album-shortcut').onclick = village.album;
+$('rally-shortcut').onclick = village.race;
 $('menu').onclick = showMenu;
 $('energy-menu').onclick = village.energy;
 $('shop-menu').onclick = village.shop;
@@ -629,6 +659,11 @@ $('trail-back').onclick = showBoard;
 $('island').onclick = showIsland;
 $('storage').onclick = showStorage;
 $('item').onclick = showItem;
+if (new URLSearchParams(window.location.search).get('view') === 'village') {
+  document.addEventListener('click',() => sound('island'),{once:true});
+  launch();
+  showVillageHub();
+}
 window.setInterval(() => {
   if ($('title-screen').hidden && Estate.tick(state, Date.now())) { save(); renderHud(); }
   festival.sync();

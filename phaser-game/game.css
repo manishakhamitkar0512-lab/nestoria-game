@@ -301,3 +301,20 @@ div.village-tile { background: #d7e6d5; border: 1px solid #a2c5bd; border-radius
 .festival-cell.merge-flash { animation: event-flash .42s ease-out; z-index: 1; }
 @keyframes event-flash { 30% { transform: scale(1.095); box-shadow: 0 0 16px 3px var(--glow); } }
 @media (prefers-reduced-motion: reduce) { .pack-reveal .village-tile,.festival-cell.merge-flash { animation: none; } }
+
+.title-actions { display: grid; grid-template-columns: minmax(0,1fr); gap: .55rem; }
+#explore-village { background: #234349ec; border-color: #e4c38d; }
+.village-shortcuts {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: .32rem; margin: .45rem 0 .25rem;
+}
+.village-shortcuts button {
+  min-width: 0; padding: .16rem .05rem .3rem; display: grid; place-items: center;
+  font-size: clamp(.68rem,2.8vw,.81rem); position: relative; min-height: 53px;
+}
+.village-shortcuts img { width: 29px; height: 27px; object-fit: contain; }
+.village-shortcuts button:first-child { color: #3a241a; background: linear-gradient(#ffe7ad,#e7ad64); border-color: #ffe4b2; }
+#chest-count { position: absolute; top: .15rem; right: .35rem; border-radius: 100%; min-width: 1.12rem; background: #f1c17c; color: #382619; }
+.village-hub-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .44rem; }
+.village-hub-grid button { display: grid; gap: .35rem; align-content: center; justify-items: center; min-width: 0; min-height: 93px; padding: .32rem; font-size: .78rem; line-height: 1.15; }
+.village-hub-grid img { width: 50px; height: 50px; border-radius: .35rem; object-fit: contain; }

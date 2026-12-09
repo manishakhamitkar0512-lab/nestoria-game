@@ -14,7 +14,10 @@
   <main class="game" id="game" aria-label="Nestoria">
     <section id="title-screen" class="title-screen" aria-labelledby="game-title">
       <h1 id="game-title">Nestoria <small>Merge &amp; Story</small></h1>
-      <button id="play" class="gold">Play Nestoria</button>
+      <div class="title-actions">
+        <button id="play" class="gold">Play Nestoria</button>
+        <button id="explore-village">Explore Village</button>
+      </div>
     </section>
     <section class="dashboard" id="dashboard" hidden aria-label="Merge board">
       <header class="hud">
@@ -27,6 +30,12 @@
         <button id="event-energy-collect" disabled>Merge to earn</button>
       </div>
       <div id="orders" class="orders" aria-label="Customer orders"></div>
+      <nav class="village-shortcuts" aria-label="Village shortcuts">
+        <button id="village-hub"><img src="art/repair_0.png" alt="">Village</button>
+        <button id="chests-shortcut"><img src="art/pack_art.png" alt="">Chests <span id="chest-count" hidden></span></button>
+        <button id="album-shortcut"><img src="art/sprite_5_6.png" alt="">Card Album</button>
+        <button id="rally-shortcut"><img src="art/sprite_3_5.png" alt="">Rally</button>
+      </nav>
       <nav class="shortcuts" aria-label="Challenges">
         <button id="daily">Daily Challenge</button>
         <button id="festival-open">5-Day Event</button>
