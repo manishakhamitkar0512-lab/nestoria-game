@@ -297,7 +297,7 @@ func move(from: int, to: int) -> String:
 	for neighbor in [to - COLS, to + COLS, to - 1 if to % COLS else -1, to + 1 if to % COLS < COLS - 1 else -1]:
 		if valid(neighbor) and state.board[neighbor] != null and state.board[neighbor].lock == 1:
 			state.board[neighbor].lock = 0
-	if state.board[to].level >= 3 and randf() < 0.2:
+	if source.level >= 3 and randf() < 0.2:
 		spawn_bubble(to, time)
 	save()
 	return "merge"
