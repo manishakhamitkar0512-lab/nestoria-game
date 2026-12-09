@@ -1,17 +1,39 @@
 extends Node
 
 const PRODUCT := "nestoria_lantern_collection"
+const DELUXE_PASS := "nestoria_deluxe_pass"
+const PRODUCTS := [PRODUCT, DELUXE_PASS]
 signal ownership_changed
 signal store_message(message: String)
 
-var price := ""
-var owned := false
+var catalog: Dictionary = {}
+var ownership: Dictionary = {}
+var pending: Dictionary = {}
 var busy := false
-var android_payment_pending := false
 var restoring := false
 var platform_store: Object
-var purchase_option := ""
-var offer := ""
+
+var owned: bool:
+	get: return is_owned(PRODUCT)
+	set(value): ownership[PRODUCT] = value
+
+var price: String:
+	get: return price_for(PRODUCT)
+
+var android_payment_pending: bool:
+	get: return is_pending(PRODUCT)
+
+func price_for(product: String) -> String:
+	return catalog.get(product, {}).get("price", "")
+
+func is_owned(product: String) -> bool:
+	return ownership.get(product, false)
+
+func is_pending(product: String) -> bool:
+	return pending.get(product, false)
+
+func can_buy(product: String) -> bool:
+	return platform_store != null and not price_for(product).is_empty() and not is_owned(product) and not busy and not is_pending(product)
 
 func _ready() -> void:
 	if Engine.has_singleton("GodotGooglePlayBilling"):
@@ -28,7 +50,7 @@ func _ready() -> void:
 	elif Engine.has_singleton("InAppStore"):
 		platform_store = Engine.get_singleton("InAppStore")
 		platform_store.set_auto_finish_transaction(false)
-		platform_store.request_product_info({"product_ids": PackedStringArray([PRODUCT])})
+		platform_store.request_product_info({"product_ids": PackedStringArray(PRODUCTS)})
 
 func _process(_delta: float) -> void:
 	if not Engine.has_singleton("InAppStore") or platform_store == null:
@@ -39,56 +61,58 @@ func _process(_delta: float) -> void:
 
 func _handle_ios_event(event: Dictionary) -> void:
 	var result: String = event.get("result", "")
+	var product: String = event.get("product_id", "")
 	match event.get("type", ""):
 		"product_info":
 			if result != "ok":
 				return
 			var ids = event.get("ids", [])
 			var prices = event.get("localized_prices", [])
-			var index: int = ids.find(PRODUCT)
-			if index >= 0 and index < prices.size():
-				price = str(prices[index])
+			for key in PRODUCTS:
+				var index: int = ids.find(key)
+				if index >= 0 and index < prices.size():
+					catalog[key] = {"price": str(prices[index])}
 		"purchase":
-			if event.get("product_id") != PRODUCT:
+			if product not in PRODUCTS:
 				return
+			busy = false
 			match result:
 				"progress":
 					busy = true
+					pending[product] = true
 					store_message.emit("Waiting for App Store approval.")
 				"ok":
-					busy = false
-					_set_owned(true)
+					pending.erase(product)
+					_set_owned(product, true)
 					if platform_store != null:
-						platform_store.finish_transaction(PRODUCT)
+						platform_store.finish_transaction(product)
 				"error", "unhandled":
-					busy = false
+					pending.erase(product)
 					store_message.emit("The App Store did not complete the purchase.")
 		"restore":
 			match result:
 				"ok":
-					if event.get("product_id") == PRODUCT:
-						_set_owned(true)
+					if product in PRODUCTS:
+						_set_owned(product, true)
 				"completed":
 					restoring = false
-					if not owned:
-						store_message.emit("No Lantern Collection purchase was found.")
 				"error":
 					restoring = false
 					store_message.emit("The App Store could not restore purchases.")
 
-func buy() -> void:
-	if platform_store == null or price.is_empty() or owned or busy or android_payment_pending:
+func buy(product := PRODUCT) -> void:
+	if not can_buy(product):
 		return
 	busy = true
 	if OS.get_name() == "Android":
-		var result: Dictionary = platform_store.purchase(PRODUCT, purchase_option, offer, false)
+		var result: Dictionary = platform_store.purchase(product, catalog[product].option, "", false)
 		if result.get("response_code", -1) != 0:
 			busy = false
 			if result.get("response_code") == 7:
 				restore()
 			else:
 				store_message.emit("Google Play could not start the purchase.")
-	elif platform_store.purchase({"product_id": PRODUCT}) != OK:
+	elif platform_store.purchase({"product_id": product}) != OK:
 		busy = false
 		store_message.emit("The App Store could not start the purchase.")
 
@@ -110,11 +134,11 @@ func refresh_after_resume() -> void:
 		restore()
 
 func _android_connected() -> void:
-	platform_store.queryProductDetails(PackedStringArray([PRODUCT]), "inapp")
+	platform_store.queryProductDetails(PackedStringArray(PRODUCTS), "inapp")
 	restore()
 
 func _android_disconnected() -> void:
-	price = ""
+	catalog.clear()
 	busy = false
 
 func _android_error(_code: int, _message: String) -> void:
@@ -124,7 +148,8 @@ func _android_catalog(response: Dictionary) -> void:
 	if response.get("response_code") != 0:
 		return
 	for entry in response.get("product_details", []):
-		if entry.get("product_id") != PRODUCT:
+		var product: String = entry.get("product_id", "")
+		if product not in PRODUCTS:
 			continue
 		var options = entry.get("one_time_purchase_offer_details_list")
 		if options == null or options.is_empty():
@@ -132,23 +157,23 @@ func _android_catalog(response: Dictionary) -> void:
 		for option in options:
 			if option.get("offer_id") != null and not str(option.offer_id).is_empty():
 				continue
-			price = option.get("formatted_price", "")
-			purchase_option = option.get("purchase_option_id", "")
-			offer = ""
+			catalog[product] = {"price": option.get("formatted_price", ""), "option": option.get("purchase_option_id", "")}
 			break
 
 func _android_inventory(response: Dictionary) -> void:
 	if response.get("response_code") == 0:
-		android_payment_pending = false
-		_set_owned(_android_accept(response.get("purchases", [])))
+		pending.clear()
+		var found := _android_accept(response.get("purchases", []))
+		for product in PRODUCTS:
+			_set_owned(product, found.has(product))
 
 func _android_updated(response: Dictionary) -> void:
 	busy = false
 	var code: int = response.get("response_code", -1)
 	match code:
 		0:
-			if _android_accept(response.get("purchases", [])):
-				_set_owned(true)
+			for product in _android_accept(response.get("purchases", [])):
+				_set_owned(product, true)
 		7:
 			restore()
 		1:
@@ -156,30 +181,33 @@ func _android_updated(response: Dictionary) -> void:
 		_:
 			store_message.emit("Google Play did not complete the purchase.")
 
-func _android_accept(purchases: Array) -> bool:
-	var found := false
+func _android_accept(purchases: Array) -> Array[String]:
+	var found: Array[String] = []
 	for purchase in purchases:
-		if PRODUCT not in purchase.get("product_ids", []):
+		var products: Array = []
+		for product in purchase.get("product_ids", []):
+			if product in PRODUCTS:
+				products.append(product)
+		if products.is_empty():
 			continue
 		if purchase.get("purchase_state") == 2:
-			android_payment_pending = true
+			for product in products:
+				pending[product] = true
 			store_message.emit("Payment is pending.")
-		if purchase.get("purchase_state") != 1:
-			continue
-		found = true
-		if not purchase.get("is_acknowledged", false):
+		elif purchase.get("purchase_state") == 1:
+			for product in products:
+				pending.erase(product)
+				found.append(product)
 			var token: String = purchase.get("purchase_token", "")
-			if not token.is_empty() and platform_store != null:
+			if not purchase.get("is_acknowledged", false) and not token.is_empty() and platform_store != null:
 				platform_store.acknowledgePurchase(token)
-	if found:
-		android_payment_pending = false
 	return found
 
 func _android_acknowledged(result: Dictionary) -> void:
 	if result.get("response_code") != 0:
 		store_message.emit("Google Play will retry purchase confirmation when you restore purchases.")
 
-func _set_owned(value: bool) -> void:
-	if value != owned:
-		owned = value
+func _set_owned(product: String, value: bool) -> void:
+	if value != is_owned(product):
+		ownership[product] = value
 		ownership_changed.emit()

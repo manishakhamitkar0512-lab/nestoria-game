@@ -18,6 +18,11 @@ const ROOMS = ["Front steps", "Pantry", "Kitchen", "Garden", "Craft room", "Gues
 const COSTS = [75, 140, 260, 420, 640, 900, 1200, 1600]
 const GOALS = [10, 75, 300]
 const PERIOD_REWARDS = [3, 12, 35]
+const EVENT_DAYS = 5
+const EVENT_GOAL = 10
+const EVENT_GEMS = 3
+const DELUXE_GEMS = 5
+const AD_GEMS = 2
 const ACHIEVEMENTS = [10, 50, 150, 500, 1500, 5000]
 const SAVE = "user://estate-v1.json"
 
@@ -89,6 +94,17 @@ static func read_save(path: String) -> Dictionary:
 	for id in decoded.order_ids:
 		if not (id is int or id is float) or id < 0 or id != floor(id):
 			return {}
+	if decoded.has("merge_event"):
+		var event = decoded.merge_event
+		if not event is Dictionary or not event.get("counts") is Array or event.counts.size() != EVENT_DAYS:
+			return {}
+		for key in ["start_day", "claimed", "deluxe_claimed"]:
+			if not (event.get(key) is int or event.get(key) is float) or event[key] < 0 or event[key] != floor(event[key]):
+				return {}
+			event[key] = int(event[key])
+		for count in event.counts:
+			if not (count is int or count is float) or count < 0 or count > EVENT_GOAL or count != floor(count):
+				return {}
 	return decoded
 
 static func now() -> int:
@@ -197,6 +213,7 @@ func move(from: int, to: int) -> String:
 			return ""
 		state.board[to] = item(source.chain, int(source.level) + 1)
 		state.merges += 1
+		record_event_merge(now())
 		state.tutorial = maxi(state.tutorial, 1)
 		tick(now())
 		for period in state.periods:
@@ -319,5 +336,52 @@ func refill(time: int) -> bool:
 	state.gems -= 10
 	state.energy = ENERGY_MAX
 	state.energy_clock = time
+	save()
+	return true
+
+func event_data() -> Dictionary:
+	return state.get("merge_event", {"start_day": -1, "counts": [0, 0, 0, 0, 0], "claimed": 0, "deluxe_claimed": 0})
+
+func event_day(time: int) -> int:
+	var start_day: int = event_data().start_day
+	return int(time / 86400) - start_day if start_day >= 0 else -1
+
+func start_event(time: int) -> bool:
+	var day := event_day(time)
+	if day >= 0 and day < EVENT_DAYS:
+		return false
+	var today := int(time / 86400)
+	if today < event_data().start_day:
+		return false
+	state.merge_event = {"start_day": today, "counts": [0, 0, 0, 0, 0], "claimed": 0, "deluxe_claimed": 0}
+	save()
+	return true
+
+func record_event_merge(time: int) -> void:
+	var day := event_day(time)
+	if day >= 0 and day < EVENT_DAYS:
+		state.merge_event.counts[day] = mini(EVENT_GOAL, int(state.merge_event.counts[day]) + 1)
+
+func claim_event_reward(day: int, deluxe := false) -> bool:
+	var event := event_data()
+	var key := "deluxe_claimed" if deluxe else "claimed"
+	if day < 0 or day >= EVENT_DAYS or event.counts[day] < EVENT_GOAL or int(event[key]) & (1 << day):
+		return false
+	event[key] = int(event[key]) | (1 << day)
+	state.gems += DELUXE_GEMS if deluxe else EVENT_GEMS
+	save()
+	return true
+
+func next_ad_reward_order() -> int:
+	return 3 + 5 * int(state.get("last_ad_reward", 0))
+
+func can_offer_ad_reward() -> bool:
+	return state.delivered >= next_ad_reward_order()
+
+func grant_ad_reward() -> bool:
+	if not can_offer_ad_reward():
+		return false
+	state.last_ad_reward = 1 + (int(state.delivered) - 3) / 5
+	state.gems += AD_GEMS
 	save()
 	return true

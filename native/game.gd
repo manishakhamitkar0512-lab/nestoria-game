@@ -1,6 +1,7 @@
 extends Control
 
 const Store = preload("res://store.gd")
+const RewardedAds = preload("res://rewarded_ads.gd")
 const Estate = preload("res://estate.gd")
 const INK = Color("#132e39")
 const PAPER = Color("#fff1cc")
@@ -15,7 +16,7 @@ const STORY_FOCUS = [
 	[Vector2(.67,.51), Vector2(.48,.64), Vector2(.47,.47)],
 	[Vector2(.32,.48), Vector2(.55,.53), Vector2(.57,.62)],
 ]
-const CUSTOMERS = ["Mira", "Finn", "Harbor baker"]
+const CUSTOMER_COUNT = 3
 const TITLES = ["The Key in the Storm", "The Recipe Beneath the Floor", "A Light for Nestoria"]
 const LINES = [
 	["Mira: Gran left me a key and a promise. I didn't think the sea would take the rest.", "Finn: The house is still standing. Start with what the tide left behind.", "Mira: Then our first loaf is for whoever comes to help."],
@@ -51,20 +52,27 @@ var pending_repair_scene := -1
 var camera_focus := Vector2(.5, .5)
 var second := -1
 var store := Store.new()
+var ads := RewardedAds.new()
+var order_receipts: Dictionary = {}
+var last_bonus_prompt := 0
 var music: AudioStreamPlayer
 var effect: AudioStreamPlayer
 
 func _ready() -> void:
 	get_window().mode = Window.MODE_FULLSCREEN if OS.has_feature("mobile") else Window.MODE_WINDOWED
 	store.owned = estate.state.get("lantern_collection", false)
+	store.ownership[Store.DELUXE_PASS] = estate.state.get("deluxe_pass", false)
 	store.ownership_changed.connect(save_ownership)
 	store.store_message.connect(notify_player)
 	add_child(store)
+	ads.reward_earned.connect(accept_ad_reward)
+	ads.status_changed.connect(notify_player)
+	add_child(ads)
 	for path in ["island", "island_restored", "story0", "story1", "story2"]:
 		load_art(path)
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
-	for index in range(CUSTOMERS.size()):
+	for index in range(CUSTOMER_COUNT):
 		load_art("customer_%d" % index)
 	for row in range(6):
 		for column in range(7):
@@ -110,6 +118,9 @@ func _notification(what: int) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	for slot in order_receipts.keys():
+		if clock >= order_receipts[slot].until:
+			order_receipts.erase(slot)
 	if pending_repair_scene >= 0 and clock - repair_started >= 1.35:
 		var chapter_to_show := pending_repair_scene
 		pending_repair_scene = -1
@@ -217,20 +228,32 @@ func draw_header() -> void:
 		picture("sprite_5_%d" % [[4, 2, 3][index]], Rect2(x, 17, 23, 23))
 		caption(str(int(amounts[index])), Vector2(x + 25, 36), 16)
 	for slot in range(3):
-		var request := estate.order(slot)
-		var have := estate.order_matches(request).size()
+		var receipt: Dictionary = order_receipts.get(slot, {})
+		var completed := not receipt.is_empty()
+		var request: Dictionary = receipt.request if completed else estate.order(slot)
+		var have: int = request.quantity if completed else estate.order_matches(request).size()
+		var order_id: int = receipt.id if completed else int(estate.state.order_ids[slot])
 		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
-		style(rect, Color("#203f4b"), Color("#5b8385"))
-		piece_art(Estate.item(request.chain, request.level), Rect2(rect.position, Vector2(48, 66)))
-		var customer := int(estate.state.order_ids[slot]) % CUSTOMERS.size()
-		picture("customer_%d" % customer, Rect2(rect.position + Vector2(44, 5), Vector2(16, 16)))
-		caption(CUSTOMERS[customer], rect.position + Vector2(64, 18), 10, GOLD)
-		caption(Estate.CHAINS[request.chain][request.level], rect.position + Vector2(45, 34), 10, PAPER, 80)
-		button("%d/%d  ·  %d" % [mini(have, request.quantity), request.quantity, request.coins],
-			Rect2(rect.position + Vector2(45, 40), Vector2(81, 25)), fulfill.bind(slot), have >= request.quantity, true)
+		style(rect, Color("#203f4b"), Color("#8ae3bf") if completed else Color("#5b8385"))
+		picture("customer_%d" % (order_id % CUSTOMER_COUNT), Rect2(rect.position + Vector2(5, 8), Vector2(54, 54)))
+		piece_art(Estate.item(request.chain, request.level), Rect2(rect.position + Vector2(68, 2), Vector2(38, 38)))
+		var order_button := Rect2(rect.position + Vector2(64, 40), Vector2(63, 25))
+		if completed:
+			style(order_button, Color("#1c6551"), MINT, 10, 0)
+			draw_order_check(order_button.get_center(), true)
+		elif have >= request.quantity:
+			button(str(request.coins), order_button, fulfill.bind(slot), true, true)
+			draw_order_check(rect.position + Vector2(114, 19), true)
+		else:
+			button("%d/%d" % [have, request.quantity], order_button, fulfill.bind(slot), false)
 	var daily: Dictionary = estate.state.periods[0]
 	button("Daily challenge   %d / %d" % [mini(daily.count, Estate.GOALS[0]), Estate.GOALS[0]],
 		Rect2(8, 138, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
+
+func draw_order_check(center: Vector2, filled: bool) -> void:
+	if filled:
+		draw_circle(center, 9.0, MINT, true, -1, true)
+	draw_polyline(PackedVector2Array([center + Vector2(-4,0), center + Vector2(-1,3), center + Vector2(5,-4)]), Color("#134738"), 2, true)
 
 func draw_board(height: float) -> void:
 	board = Rect2(6, 180, 408, height - 289)
@@ -293,14 +316,20 @@ func draw_overlay(height: float) -> void:
 		return
 	var top := maxf(38, (height - 650) / 2)
 	style(Rect2(14, top, 392, 645), Color("#163641"), Color("#b49166"), 21, 8)
-	caption("Item info" if panel == "Item" else panel, Vector2(34, top + 42), 26, GOLD)
+	caption("Item info" if panel == "Item" else panel, Vector2(34, top + 42), 21 if panel.length() >= 20 else 26, GOLD)
 	button("Close", Rect2(311, top + 15, 77, 36), open_panel.bind(""))
 	var y := top + 68
 	match panel:
 		"Menu":
-			for label in ["Story", "Weekly challenge", "Monthly challenge", "Daily reward", "Achievements", "Energy", "Shop", "Settings"]:
-				button(label, Rect2(34, y, 352, 47), open_panel.bind(label))
-				y += 57
+			var labels := ["Story", "Weekly challenge", "Monthly challenge", "5-Day Merge Challenge", "Deluxe Pass", "Shop", "Daily reward", "Achievements", "Energy", "Bonus reward", "Settings"]
+			for index in range(labels.size()):
+				var label: String = labels[index]
+				var entry := Rect2(34 + (index % 2) * 179, y + (index / 2) * 60, 171, 48)
+				button(label, entry, open_panel.bind(label), true, label == "5-Day Merge Challenge" or label == "Deluxe Pass")
+		"5-Day Merge Challenge", "Deluxe Pass":
+			draw_merge_event(y, panel == "Deluxe Pass")
+		"Bonus reward":
+			draw_ad_reward(y)
 		"Story":
 			for index in range(TITLES.size()):
 				button("%d. %s" % [index + 1, TITLES[index]], Rect2(34, y, 352, 53),
@@ -345,17 +374,71 @@ func draw_overlay(height: float) -> void:
 			picture("sprite_5_5", Rect2(144, y, 132, 132))
 			caption("Lantern Collection", Vector2(34, y + 162), 20)
 			caption("Adds golden lanterns around your island.", Vector2(34, y + 193), 14)
-			var label := "Owned" if store.owned else "Buy · %s" % store.price
-			if not store.owned and store.price.is_empty():
-				label = "Store price unavailable"
-			if store.android_payment_pending:
-				label = "Payment pending"
-			button(label, Rect2(34, y + 213, 352, 48), store.buy, not store.owned and not store.price.is_empty() and not store.busy and not store.android_payment_pending, true)
-			button("Restore purchases", Rect2(34, y + 271, 352, 48), store.restore, store.platform_store != null and not store.restoring)
+			draw_purchase(Store.PRODUCT, Rect2(34, y + 213, 352, 48))
+			button("View Deluxe Pass", Rect2(34, y + 271, 352, 48), open_panel.bind("Deluxe Pass"))
+			button("Restore purchases", Rect2(34, y + 329, 352, 48), store.restore, store.platform_store != null and not store.restoring)
 			if Time.get_ticks_msec() < status_until:
-				caption(status, Vector2(34, y + 351), 13)
+				caption(status, Vector2(34, y + 410), 13)
 		"Settings":
 			button("Sound on" if estate.state.sound else "Sound off", Rect2(34, y, 352, 46), toggle_sound)
+
+func draw_purchase(product: String, rect: Rect2) -> void:
+	var label := "Buy · %s" % store.price_for(product)
+	if store.price_for(product).is_empty():
+		label = "Available in the mobile store" if OS.has_feature("web") else "Store price unavailable"
+	if store.is_pending(product):
+		label = "Payment pending"
+	if store.is_owned(product):
+		label = "Owned"
+	button(label, rect, store.buy.bind(product), store.can_buy(product), true)
+
+func draw_merge_event(y: float, deluxe: bool) -> void:
+	var event := estate.event_data()
+	var day := estate.event_day(Estate.now())
+	var owned: bool = store.is_owned(Store.DELUXE_PASS)
+	var reward: int = Estate.DELUXE_GEMS if deluxe else Estate.EVENT_GEMS
+	caption("10 merges a day for five days", Vector2(34, y + 18), 17)
+	caption("%d gems per completed day" % reward if not deluxe else "%d extra gems per completed day" % reward, Vector2(34, y + 42), 14)
+	if deluxe:
+		draw_purchase(Store.DELUXE_PASS, Rect2(34, y + 55, 352, 41))
+	elif day < 0 or day >= Estate.EVENT_DAYS:
+		button("Start five-day challenge" if day < 0 else "Start next challenge", Rect2(34, y + 55, 352, 41), start_merge_event, true, true)
+	else:
+		caption("Day %d of %d" % [day + 1, Estate.EVENT_DAYS], Vector2(34, y + 83), 16, GOLD)
+	for index in range(Estate.EVENT_DAYS):
+		var row_y := y + 112 + index * 63
+		var complete: bool = event.counts[index] >= Estate.EVENT_GOAL
+		var claimed: bool = (int(event["deluxe_claimed" if deluxe else "claimed"]) & (1 << index)) != 0
+		style(Rect2(34, row_y, 352, 55), Color("#203f4b"), Color("#5b8385"), 10, 0)
+		caption("Day %d   ·   %d/%d merges" % [index + 1, event.counts[index], Estate.EVENT_GOAL], Vector2(45, row_y + 33), 15)
+		var label := "Claim" if complete else "Upcoming"
+		if index == day and not complete:
+			label = "In progress"
+		elif day > index and not complete:
+			label = "Ended"
+		if claimed:
+			label = "Claimed"
+		button(label, Rect2(270, row_y + 9, 103, 37), claim_merge_event.bind(index, deluxe), complete and not claimed and (not deluxe or owned), true)
+	var link := "5-Day Merge Challenge" if deluxe else "Deluxe Pass"
+	button(link, Rect2(34, y + 434, 352, 43), open_panel.bind(link))
+	if deluxe:
+		button("Restore purchases", Rect2(34, y + 488, 352, 43), store.restore, store.platform_store != null and not store.restoring)
+
+func draw_ad_reward(y: float) -> void:
+	picture("sprite_5_3", Rect2(154, y + 24, 112, 112))
+	caption("Earn %d gems" % Estate.AD_GEMS, Vector2(34, y + 172), 24, GOLD)
+	var eligible: bool = estate.can_offer_ad_reward()
+	var detail := "Complete %d more orders to unlock." % maxi(0, estate.next_ad_reward_order() - int(estate.state.delivered))
+	if eligible:
+		detail = "Watch a rewarded ad to claim your gems."
+	caption(detail, Vector2(34, y + 207), 15)
+	var label := "Watch ad"
+	if eligible and not ads.is_available():
+		label = "Ads unavailable in preview" if OS.has_feature("web") else "Ad unavailable"
+	button(label, Rect2(34, y + 234, 352, 48), ads.watch, eligible and ads.is_available(), true)
+	button("Back to game", Rect2(34, y + 294, 352, 48), open_panel.bind(""))
+	if Time.get_ticks_msec() < status_until and eligible and not ads.is_available():
+		caption(status, Vector2(34, y + 372), 13, PAPER, 350)
 
 func draw_island(y: float) -> void:
 	var map := Rect2(30, y, 360, 420)
@@ -550,9 +633,36 @@ func retrieve(index: int) -> void:
 		play_sound("tap")
 
 func fulfill(slot: int) -> void:
+	if order_receipts.has(slot):
+		return
+	var request: Dictionary = estate.order(slot)
+	var id: int = estate.state.order_ids[slot]
 	if estate.deliver(slot):
+		order_receipts[slot] = {"request": request, "id": id, "until": clock + 1.45}
 		play_sound("reward")
 		notify_player("Order delivered. Coins added.")
+		var milestone: int = estate.next_ad_reward_order()
+		if estate.can_offer_ad_reward() and ads.is_available() and last_bonus_prompt != milestone:
+			last_bonus_prompt = milestone
+			prompt_ad_reward()
+
+func prompt_ad_reward() -> void:
+	await get_tree().create_timer(1.5).timeout
+	if panel.is_empty() and ads.is_available() and estate.can_offer_ad_reward():
+		open_panel("Bonus reward")
+
+func accept_ad_reward() -> void:
+	if estate.grant_ad_reward():
+		play_sound("reward")
+		open_panel("")
+		notify_player("Bonus claimed. %d gems added." % Estate.AD_GEMS)
+
+func start_merge_event() -> void:
+	estate.start_event(Estate.now())
+
+func claim_merge_event(day: int, deluxe: bool) -> void:
+	if (not deluxe or store.is_owned(Store.DELUXE_PASS)) and estate.claim_event_reward(day, deluxe):
+		play_sound("reward")
 
 func reward_period(index: int) -> void:
 	if estate.claim_period(index):
@@ -590,6 +700,7 @@ func notify_player(message: String) -> void:
 
 func save_ownership() -> void:
 	estate.state.lantern_collection = store.owned
+	estate.state.deluxe_pass = store.is_owned(Store.DELUXE_PASS)
 	estate.save()
 	if store.owned:
 		play_sound("reward")

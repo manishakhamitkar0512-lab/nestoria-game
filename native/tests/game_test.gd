@@ -68,7 +68,25 @@ func run() -> void:
 	assert(android.owned and not android.android_payment_pending)
 	android._android_inventory({"response_code": 0, "purchases": []})
 	assert(not android.owned and not android.android_payment_pending)
+	android._android_updated({"response_code": 0, "purchases": [{"product_ids": [android.DELUXE_PASS], "purchase_state": 1, "is_acknowledged": true}]})
+	assert(android.is_owned(android.DELUXE_PASS) and not android.owned)
 	android.free()
+
+	var event := Estate.new(false)
+	var now := Estate.now()
+	assert(event.start_event(now) and not event.start_event(now))
+	assert(event.move(22, 23) == "merge" and event.event_data().counts[0] == 1)
+	for i in range(9):
+		event.record_event_merge(now)
+	assert(event.claim_event_reward(0) and not event.claim_event_reward(0))
+	assert(event.claim_event_reward(0, true) and not event.claim_event_reward(0, true))
+	assert(event.state.gems == 18)
+	event.record_event_merge(now + 86400)
+	assert(event.event_data().counts[1] == 1 and not event.claim_event_reward(1))
+	assert(event.start_event(now + 5 * 86400) and event.event_data().counts[0] == 0)
+	event.state.delivered = 3
+	assert(event.can_offer_ad_reward())
+	assert(event.grant_ad_reward() and not event.grant_ad_reward() and event.state.gems == 20)
 	for index in range(Estate.ROOMS.size()):
 		assert(game.textures.has("repair_%d" % index))
 	game.queue_free()

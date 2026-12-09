@@ -31,6 +31,10 @@ For the release bundle, configure an upload key through Godot's release signing 
 
 The iOS preset uses the same bundle identifier as Android, `com.nestoria.littledreams`. Export on macOS with Xcode, matching Godot templates, the Apple Developer team and a provisioning profile. Build the [official InAppStore plugin](https://github.com/godot-sdk-integrations/godot-ios-plugins/tree/master/plugins/inappstore) against the same Godot 4 engine version. Use its documented `generate_xcframework.sh inappstore release_debug 4.0` and `generate_xcframework.sh inappstore release 4.0` commands. Install both variants together with the plugin descriptor under `res://ios/plugins/inappstore`, then enable InAppStore in the iOS export preset.
 
-Configure `nestoria_lantern_collection` as a non-consumable island decoration in both stores. The shop uses the localized storefront price. A successful native purchase or restore unlocks the lantern placement on the island. With no store connection, the purchase control is disabled.
+Configure two non-consumable store products. Use `nestoria_lantern_collection` for the island decoration and `nestoria_deluxe_pass` for the bonus rewards in the five-day merge challenge. The shop uses the localized storefront price. A successful native purchase or restore unlocks the lantern placement on the island. With no store connection, the purchase control is disabled.
 
 Device acceptance requires testing touch and safe areas on Android and iOS, timing the board on representative hardware, checking the restoration and order curve over extended sessions, and validating purchase, cancellation, pending payment, acknowledgement, and restore with the store sandbox accounts. Physical-device and store-sandbox acceptance is still pending.
+
+## Rewarded ads
+
+Native builds can use the Poing Studios Godot AdMob plugin (GDScript v5). Install the addon, configure its mobile app IDs and consent flow, and set the configured ad-unit IDs through `nestoria/ads/rewarded_android` and `nestoria/ads/rewarded_ios` in Godot Project Settings. Keep these settings blank until the mobile build is ready to request ads. Verify the reward callback with test ad units before enabling production units. The game credits gems only after the SDK reports an earned reward. Browser previews show the bonus panel with the ad button disabled.
