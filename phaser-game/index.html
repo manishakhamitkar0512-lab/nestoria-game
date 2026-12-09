@@ -22,6 +22,10 @@
         <span data-balance="energy"></span><span data-balance="stars"></span>
         <span data-balance="coins"></span><span data-balance="gems"></span>
       </header>
+      <div class="event-energy-bar">
+        <span id="event-energy-balance">Event Energy · 0</span>
+        <button id="event-energy-collect" disabled>Merge to earn</button>
+      </div>
       <div id="orders" class="orders" aria-label="Customer orders"></div>
       <nav class="shortcuts" aria-label="Challenges">
         <button id="daily">Daily Challenge</button>
@@ -37,7 +41,7 @@
     <section id="reward-trail" class="reward-trail" aria-label="Deluxe Challenge" hidden>
       <header class="trail-hero">
         <button id="trail-back" class="trail-back" aria-label="Back to the merge board">←</button>
-        <div class="trail-heading"><p>5-Day Merge</p><h2>Lantern Trail</h2></div>
+        <div class="trail-heading"><p>Deluxe Challenge</p><h2>Lantern Trail</h2></div>
       </header>
       <div class="trail-body">
         <section class="event-tools" aria-labelledby="day-goal">
@@ -59,6 +63,10 @@
           <p id="festival-prompt"></p>
         </div>
       </header>
+      <div class="event-energy-bar">
+        <span id="festival-energy">Event Energy · 0</span>
+        <span class="festival-energy-cost">1 per merge</span>
+      </div>
       <div class="festival-toolbar">
         <ol id="festival-chain" aria-label="Item discoveries"></ol>
         <button id="festival-rewards" class="gold">Rewards</button>

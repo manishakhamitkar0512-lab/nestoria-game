@@ -59,6 +59,7 @@ export function connectFestival({state, save, sound, showBoard, sheet}) {
     const ready = run.found.filter((found,index) => found && !run.claimed[index]).length + run.credits.length;
     $('festival-rewards').textContent = ready ? 'Rewards · ' + ready : 'Rewards';
     $('festival-rewards').classList.toggle('ready',ready > 0);
+    $('festival-energy').textContent = 'Event Energy · ' + (state.eventEnergy ?? 0);
   }
 
   function status(message) { $('festival-status').textContent = message; }
@@ -99,13 +100,17 @@ export function connectFestival({state, save, sound, showBoard, sheet}) {
   }
 
   function attempt(source,target) {
-    const result = Event.move(run,source,target);
+    const result = Event.move(state,run,source,target);
     if (!result) return false;
+    if (result === 'needs-energy') {
+      status('Out of Event Energy. Merge on the main board, then tap Collect.');
+      return true;
+    }
     selected = -1;
     save();
     sound(result === 'merge' ? 'merge' : 'tap');
     paint();
-    status(result === 'merge' ? 'You made ' + rotation.theme.items[run.board[target].level] + '!' : '');
+    status(result === 'merge' ? 'You made ' + rotation.theme.items[run.board[target].level] + ' · −1 Event Energy' : '');
     return true;
   }
 
@@ -157,27 +162,34 @@ export function connectFestival({state, save, sound, showBoard, sheet}) {
     titles.append(node('span','Discover'),node('span','Free'),node('span','VIP'));
     list.append(titles);
     if (run.credits.length) {
-      const past = node('button','Claim ' + run.credits.length + ' earned rewards from earlier events','gold');
-      past.onclick = () => { sync(); if (Event.claimPrevious(state,run)) { save(); sound('reward'); paint(); } showRewards(); };
+      const past = node('button','Claim ' + run.credits.length + ' item rewards from earlier events','gold');
+      past.disabled = !run.board.includes(null);
+      past.onclick = () => { sync(); if (Event.claimPrevious(run)) { save(); sound('reward'); paint(); } showRewards(); };
       list.append(past);
     }
-    Event.FREE.forEach(([coins,gems],index) => {
+    const hasSpace = run.board.includes(null);
+    Event.FREE.forEach((level,index) => {
       const item = node('div','','festival-reward-row');
       const discovery = node('div',rotation.theme.items[index + 1],'festival-discover');
       discovery.prepend(prop(rotation.theme,index + 1,true));
-      const prize = coins ? coins + ' coins' : gems + ' gems' + (index === 4 ? ' + Premium Pack' : '');
+      const prize = rotation.theme.items[level];
       const free = node('button',(run.claimed[index] ? 'Claimed' : run.found[index] ? 'Claim ' + prize : prize),'festival-free');
-      free.disabled = !run.found[index] || run.claimed[index];
+      free.prepend(prop(rotation.theme,level,true));
+      free.disabled = !hasSpace || !run.found[index] || run.claimed[index];
       free.onclick = () => {
         sync();
-        if (offer === rotation.cycle && Event.claim(state,run,index)) { save(); sound('reward'); paint(); }
+        if (offer === rotation.cycle && Event.claim(run,index)) { save(); sound('reward'); paint(); }
         showRewards();
       };
-      const vip = node('span','🔒 ' + Event.VIP[index],'festival-vip');
+      const vip = node('span','🔒 ' + rotation.theme.items[Event.VIP[index]],'festival-vip');
+      vip.prepend(prop(rotation.theme,Event.VIP[index],true));
       item.append(discovery,free,vip);
       list.append(item);
     });
-    sheet(rotation.theme.name + ' rewards',[list,node('p','VIP rewards require an event pass. Pass purchases are unavailable in this preview.')]);
+    const content = [list];
+    if (!hasSpace) content.push(node('p','Make room on the event board to claim an item.'));
+    content.push(node('p','Claimed items go to the event board. VIP pass purchases are unavailable in this preview.'));
+    sheet(rotation.theme.name + ' rewards',content);
   }
 
   $('festival-start').onclick = () => {

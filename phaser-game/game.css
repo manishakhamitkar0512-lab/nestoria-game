@@ -227,3 +227,20 @@ dialog .sheet-close { position: absolute; top: .38rem; right: .45rem; width: 44p
 .festival-discover .festival-prop { width: 35px; height: 35px; }
 .festival-vip { color: #573b26; background: #f6d7a5; }
 .festival-free { font-size: .77rem; padding: .26rem; }
+
+.event-energy-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: .35rem;
+  margin: 0 0 .4rem; min-height: 44px; padding: .15rem .35rem .15rem .65rem;
+  color: #fff1d4; background: #49355c; border: 1px solid #d6acd8; border-radius: .65rem;
+  font-size: .81rem;
+}
+.event-energy-bar > span:first-child::before {
+  content: ''; width: .7rem; height: .85rem; display: inline-block; margin: 0 .4rem -.09rem 0;
+  background: linear-gradient(#ffe1ff,#d97bfa); clip-path: polygon(51% 0,100% 38%,72% 88%,49% 100%,0 73%,14% 32%);
+}
+.event-energy-bar button { border-color: #e5bfe7; background: linear-gradient(#8249a4,#5c357d); font-size: .78rem; min-height: 36px; }
+.event-energy-bar button:disabled { opacity: 1; color: #f5e0f3; background: transparent; box-shadow: none; border-color: transparent; }
+.festival .event-energy-bar { margin: .55rem .65rem 0; }
+.festival-energy-cost { padding-right: .35rem; }
+.festival-reward-row .festival-prop { width: 35px; height: 35px; margin: auto; }
+.festival-reward-row .festival-free { display: grid; place-items: center; align-content: center; }

@@ -1,5 +1,6 @@
 import * as Estate from './estate.mjs';
 import { connectFestival } from './festival-view.mjs';
+import { collectEnergy } from './festival.mjs';
 
 const {COLS, ROWS, GOAL, DAYS, DAY} = Estate;
 const $ = id => document.getElementById(id);
@@ -64,6 +65,10 @@ function renderHud() {
     balance.replaceChildren(image(art(icon[key] + '.png'), label), document.createTextNode(String(state[key])));
   }
   $('daily').textContent = 'Daily Challenge · ' + Math.min(state.goalCounts.Daily ?? 0, 10) + '/10';
+  const waiting = state.eventEnergyPending ?? 0;
+  $('event-energy-balance').textContent = 'Event Energy · ' + (state.eventEnergy ?? 0);
+  $('event-energy-collect').disabled = waiting === 0;
+  $('event-energy-collect').textContent = waiting ? 'Collect +' + waiting : 'Merge to earn';
 }
 
 function renderOrders() {
@@ -146,7 +151,7 @@ function merge(source, target) {
     sound('merge');
     if (state.board[target]) scene.spark(target);
   }
-  update(result === 'merge' ? pieceName(state.board[target]) + ' · New merge' : '');
+  update(result === 'merge' ? pieceName(state.board[target]) + ' · +1 Event Energy to collect' : '');
   return true;
 }
 
@@ -496,6 +501,12 @@ $('play').addEventListener('click', () => {
 $('menu').onclick = showMenu;
 $('daily').onclick = () => showGoal('Daily');
 $('festival-open').onclick = festival.open;
+$('event-energy-collect').onclick = () => {
+  const collected = collectEnergy(state);
+  if (!collected) return;
+  sound('reward');
+  update('Collected ' + collected + ' Event Energy.');
+};
 $('trail').onclick = openTrail;
 $('trail-back').onclick = showBoard;
 $('island').onclick = showIsland;

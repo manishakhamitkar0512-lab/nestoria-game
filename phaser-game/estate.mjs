@@ -98,6 +98,7 @@ export function move(estate, source, target, time = Date.now()) {
   estate.board[target] = item(from.chain, from.level + 1);
   for (const neighbor of neighbors(target)) if (estate.board[neighbor]?.lock === 1) estate.board[neighbor].lock = 0;
   estate.merges++;
+  estate.eventEnergyPending = (estate.eventEnergyPending ?? 0) + 1;
   if (estate.merges % 20 === 0) awardPack(estate, 'Common');
   for (const period of Object.keys(estate.goalCounts)) estate.goalCounts[period]++;
   const day = eventDay(estate, time);
