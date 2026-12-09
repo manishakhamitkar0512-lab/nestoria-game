@@ -321,11 +321,7 @@ func draw_overlay(height: float) -> void:
 	var y := top + 68
 	match panel:
 		"Menu":
-			var labels := ["Story", "Weekly challenge", "Monthly challenge", "5-Day Merge Challenge", "Deluxe Pass", "Shop", "Daily reward", "Achievements", "Energy", "Bonus reward", "Settings"]
-			for index in range(labels.size()):
-				var label: String = labels[index]
-				var entry := Rect2(34 + (index % 2) * 179, y + (index / 2) * 60, 171, 48)
-				button(label, entry, open_panel.bind(label), true, label == "5-Day Merge Challenge" or label == "Deluxe Pass")
+			draw_main_menu(y)
 		"5-Day Merge Challenge", "Deluxe Pass":
 			draw_merge_event(y, panel == "Deluxe Pass")
 		"Bonus reward":
@@ -381,6 +377,48 @@ func draw_overlay(height: float) -> void:
 				caption(status, Vector2(34, y + 410), 13)
 		"Settings":
 			button("Sound on" if estate.state.sound else "Sound off", Rect2(34, y, 352, 46), toggle_sound)
+
+func draw_main_menu(y: float) -> void:
+	menu_feature("Story", "story0", "Story", Rect2(34, y, 172, 155), Vector2(.46, .43))
+	menu_feature("5-Day Merge", "island", "5-Day Merge Challenge", Rect2(214, y, 172, 155), Vector2(.50, .43))
+	var tiles := [
+		["Weekly", "sprite_2_1", "Weekly challenge"],
+		["Monthly", "sprite_2_5", "Monthly challenge"],
+		["Deluxe Pass", "sprite_5_3", "Deluxe Pass"],
+		["Shop", "sprite_5_5", "Shop"],
+		["Daily Reward", "sprite_5_2", "Daily reward"],
+		["Achievements", "sprite_0_5", "Achievements"],
+		["Energy", "sprite_5_4", "Energy"],
+		["Bonus Reward", "sprite_5_6", "Bonus reward"],
+		["Settings", "", "Settings"],
+	]
+	for index in range(tiles.size()):
+		var tile: Array = tiles[index]
+		var rect := Rect2(34 + (index % 3) * 120, y + 166 + (index / 3) * 112, 112, 104)
+		var deluxe: bool = tile[2] == "Deluxe Pass"
+		style(rect, Color("#304b4c") if deluxe else Color("#234753"), Color("#deb477") if deluxe else Color("#5d858a"), 13, 3)
+		var center := rect.position + Vector2(56, 37)
+		draw_circle(center, 28, Color("#345964"), true, -1, true)
+		if tile[1].is_empty():
+			draw_settings_gear(center)
+		else:
+			picture(tile[1], Rect2(center - Vector2(31, 31), Vector2(62, 62)))
+		caption(tile[0], rect.position + Vector2(3, 88), 13, GOLD if deluxe else PAPER, 106, HORIZONTAL_ALIGNMENT_CENTER)
+		actions.append({"rect": rect, "call": open_panel.bind(tile[2])})
+
+func menu_feature(label: String, art: String, destination: String, rect: Rect2, focus: Vector2) -> void:
+	style(rect, INK, Color("#b49166"), 13, 4)
+	cover(art, Rect2(rect.position + Vector2(7, 7), Vector2(rect.size.x - 14, 105)), Color.WHITE, focus)
+	caption(label, rect.position + Vector2(6, 137), 16, GOLD, rect.size.x - 12, HORIZONTAL_ALIGNMENT_CENTER)
+	actions.append({"rect": rect, "call": open_panel.bind(destination)})
+
+func draw_settings_gear(center: Vector2) -> void:
+	for index in range(8):
+		var angle := TAU * index / 8
+		var direction := Vector2.from_angle(angle)
+		draw_line(center + direction * 13, center + direction * 21, GOLD, 7, true)
+	draw_circle(center, 16, GOLD, true, -1, true)
+	draw_circle(center, 7, Color("#345964"), true, -1, true)
 
 func draw_purchase(product: String, rect: Rect2) -> void:
 	var label := "Buy · %s" % store.price_for(product)
