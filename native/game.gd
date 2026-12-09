@@ -3,10 +3,23 @@ extends Control
 const Store = preload("res://store.gd")
 const RewardedAds = preload("res://rewarded_ads.gd")
 const Estate = preload("res://estate.gd")
-const INK = Color("#132e39")
-const PAPER = Color("#fff1cc")
-const GOLD = Color("#ffd588")
-const MINT = Color("#8ae3bf")
+const Enamel = preload("res://enamel.gd")
+const INK = Color("#163b49")
+const PAPER = Color("#fff3d8")
+const GOLD = Color("#ffd583")
+const MINT = Color("#99f368")
+const BRASS = Color("#be8548")
+const CREAM = Color("#f6dfae")
+const TEAL = Color("#286f76")
+const BODY = Color("#523a34")
+const PANEL_HEIGHTS = {
+	"Menu": 592, "Shop": 598, "Story": 392, "Daily challenge": 432,
+	"Weekly challenge": 432, "Monthly challenge": 432, "Energy": 388,
+	"Daily reward": 452, "Achievements": 452, "Bonus reward": 464,
+	"Bonus bubble": 408, "Discard item": 190, "Settings": 145,
+	"Item": 540, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
+	"Island": 610, "Storage": 570,
+}
 const REPAIR_ART = [
 	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
 	Rect2(203,105,34,35), Rect2(132,50,50,47), Rect2(173,170,41,36), Rect2(214,168,53,64)
@@ -31,6 +44,8 @@ var offset := Vector2.ZERO
 var actions: Array[Dictionary] = []
 var textures: Dictionary = {}
 var styles: Dictionary = {}
+var enamel: Dictionary = {}
+var ui_font: Font
 var selected := -1
 var pressed := -1
 var held_at := Vector2.ZERO
@@ -70,7 +85,11 @@ func _ready() -> void:
 	ads.ad_finished.connect(finish_blueprint_ad)
 	ads.status_changed.connect(notify_player)
 	add_child(ads)
-	for path in ["island", "island_restored", "story0", "story1", "story2"]:
+	var bold := FontVariation.new()
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = .46
+	ui_font = bold
+	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2"]:
 		load_art(path)
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
@@ -150,8 +169,21 @@ func style(rect: Rect2, color: Color, edge: Color, radius: int = 12, shadow: int
 		styles[key] = box
 	draw_style_box(styles[key], rect)
 
+func finish_surface(rect: Rect2, color: Color, edge: Color, raised := true) -> void:
+	var key := Vector2i(color.to_rgba32(), edge.to_rgba32())
+	if not enamel.has(key):
+		enamel[key] = Enamel.surface(color, edge)
+	if raised:
+		style(Rect2(rect.position + Vector2(0, 3), rect.size), Color("#372523"), Color("#372523"), 10, 3)
+	draw_style_box(enamel[key], rect)
+
 func caption(value: String, at: Vector2, pixels: int = 16, color: Color = PAPER, width: float = -1, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string(ThemeDB.fallback_font, at, value, align, width, pixels, color)
+	var body_color := BODY if panel != "" and panel != "Scene" and color == PAPER else color
+	draw_string(ui_font, at, value, align, width, pixels, body_color)
+
+func raised_text(value: String, at: Vector2, pixels: int, color: Color, width: float) -> void:
+	draw_string_outline(ui_font, at + Vector2(0, 1), value, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, 4, Color("#302e32"))
+	draw_string(ui_font, at, value, HORIZONTAL_ALIGNMENT_CENTER, width, pixels, color)
 
 func picture(name: String, rect: Rect2, color := Color.WHITE) -> void:
 	var texture = textures.get(name)
@@ -169,15 +201,16 @@ func cover(name: String, rect: Rect2, tint := Color.WHITE, focus := Vector2(.5, 
 	draw_texture_rect_region(texture, rect, Rect2(origin, visible), tint)
 
 func button(label: String, rect: Rect2, action: Callable, active := true, accent := false) -> void:
-	var background := Color("#247868") if accent else Color("#285362")
-	style(rect, background if active else Color("#293d46"), Color("#63b8ac") if active else Color("#52626a"), 10)
-	caption(label, rect.position + Vector2(0, rect.size.y / 2 + 5), 14, PAPER if active else Color("#abb9bb"), rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var background := Color("#427f38") if accent else TEAL
+	var border := Color("#abc86a") if accent else Color("#79c2ba")
+	finish_surface(rect, background if active else Color("#877e76"), border if active else Color("#aea193"))
+	raised_text(label, rect.position + Vector2(0, rect.size.y / 2 + 5), 14, PAPER, rect.size.x)
 	if active:
 		actions.append({"rect": rect, "call": action})
 
 func cell(index: int) -> Rect2:
 	var dimensions := board.size / Vector2(Estate.COLS, Estate.ROWS)
-	return Rect2(board.position + Vector2(index % Estate.COLS, index / Estate.COLS) * dimensions, dimensions).grow(-1)
+	return Rect2(board.position + Vector2(index % Estate.COLS, index / Estate.COLS) * dimensions, dimensions).grow(-.55)
 
 func cell_at(point: Vector2) -> int:
 	if not board.has_point(point):
@@ -219,10 +252,9 @@ func _draw() -> void:
 	layout_scale = minf(usable.size.x / 420, usable.size.y / 820)
 	offset = usable.position + Vector2((usable.size.x - 420 * layout_scale) / 2, 0)
 	var height := usable.size.y / layout_scale
-	cover("island", Rect2(Vector2.ZERO, size), Color(.15, .24, .28))
+	cover("workshop", Rect2(Vector2.ZERO, size), Color(.42, .45, .46))
 	draw_set_transform(offset, 0, Vector2.ONE * layout_scale)
-	draw_rect(Rect2(0, 0, 420, height), INK)
-	cover("island", Rect2(0, 0, 420, height), Color(.55, .65, .69))
+	cover("workshop", Rect2(0, 0, 420, height), Color(.92, .88, .82), Vector2(.5, .42))
 	draw_header()
 	draw_board(height)
 	draw_footer(height)
@@ -230,16 +262,19 @@ func _draw() -> void:
 		draw_overlay(height)
 
 func draw_header() -> void:
-	style(Rect2(8, 8, 404, 44), INK, Color("#527b80"))
-	caption("NESTORIA", Vector2(19, 36), 20, GOLD)
+	finish_surface(Rect2(8, 8, 112, 42), INK, BRASS)
+	raised_text("Nestoria", Vector2(12, 36), 21, GOLD, 104)
 	var amounts := [estate.state.energy, estate.state.snow_stars, estate.state.coins, estate.state.gems]
 	for index in range(amounts.size()):
-		var x := float(142 + index * 68)
+		var rect := Rect2(126 + index * 72, 12, 70, 34)
+		finish_surface(rect, CREAM, BRASS)
 		if index == 1:
-			draw_snow_star(Vector2(x + 10, 29))
+			draw_snow_star(rect.position + Vector2(15, 17), 10.0)
 		else:
-			picture("sprite_5_%d" % [[4, 0, 2, 3][index]], Rect2(x, 19, 20, 20))
-		caption(str(int(amounts[index])), Vector2(x + 22, 35), 13)
+			picture("sprite_5_%d" % [[4, 0, 2, 3][index]], Rect2(rect.position + Vector2(-2, 0), Vector2(34, 34)))
+		caption(str(int(amounts[index])), rect.position + Vector2(25, 22), 13, BODY, 43, HORIZONTAL_ALIGNMENT_CENTER)
+		if index == 0 or index == 3:
+			actions.append({"rect": rect, "call": open_panel.bind("Energy" if index == 0 else "Shop")})
 	for slot in range(3):
 		var receipt: Dictionary = order_receipts.get(slot, {})
 		var completed := not receipt.is_empty()
@@ -251,8 +286,10 @@ func draw_header() -> void:
 			have += int(requirement.quantity) if completed else mini(int(requirement.quantity), estate.order_matches(requirement).size())
 		var order_id: int = receipt.id if completed else int(estate.state.order_ids[slot])
 		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
-		style(rect, Color("#203f4b"), Color("#8ae3bf") if completed else Color("#5b8385"))
-		picture("customer_%d" % (order_id % CUSTOMER_COUNT), Rect2(rect.position + Vector2(5, 8), Vector2(54, 54)))
+		finish_surface(rect, CREAM, Color("#8cb653") if completed else BRASS)
+		var portrait := Rect2(rect.position + Vector2(4, 4), Vector2(60, 62))
+		finish_surface(portrait, Color("#b27650"), BRASS, false)
+		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-2))
 		if request.required.size() == 1:
 			piece_art(Estate.item(request.chain, request.level), Rect2(rect.position + Vector2(68, 2), Vector2(38, 38)))
 		else:
@@ -260,10 +297,10 @@ func draw_header() -> void:
 				var requirement: Dictionary = request.required[index]
 				var origin := rect.position + Vector2(61 + 30 * index, 1)
 				piece_art(Estate.item(requirement.chain, requirement.level), Rect2(origin, Vector2(30, 30)))
-				caption(str(requirement.quantity), origin + Vector2(22, 36), 10, PAPER)
+				caption(str(requirement.quantity), origin + Vector2(22, 36), 10, BODY)
 		var order_button := Rect2(rect.position + Vector2(64, 40), Vector2(63, 25))
 		if completed:
-			style(order_button, Color("#1c6551"), MINT, 10, 0)
+			finish_surface(order_button, Color("#39713b"), MINT, false)
 			draw_order_check(order_button.get_center(), true)
 		elif have >= wanted:
 			button("+%d" % request.stars, order_button, fulfill.bind(slot), true, true)
@@ -287,21 +324,23 @@ func draw_snow_star(center: Vector2, radius := 10.0) -> void:
 
 func draw_order_check(center: Vector2, filled: bool) -> void:
 	if filled:
+		draw_circle(center + Vector2(0, 1), 10.0, Color("#255132"), true, -1, true)
 		draw_circle(center, 9.0, MINT, true, -1, true)
-	draw_polyline(PackedVector2Array([center + Vector2(-4,0), center + Vector2(-1,3), center + Vector2(5,-4)]), Color("#134738"), 2, true)
+	draw_polyline(PackedVector2Array([center + Vector2(-4,0), center + Vector2(-1,3), center + Vector2(5,-4)]), Color("#205732"), 2.6, true)
 
 func draw_board(height: float) -> void:
 	board = Rect2(6, 180, 408, height - 289)
-	style(board.grow(3), Color("#263c46"), Color("#a88361"), 12, 6)
+	finish_surface(board.grow(5), Color("#935d48"), BRASS)
+	style(board, Color("#3e453e"), Color("#6e5045"), 6, 0)
 	for index in range(Estate.CAPACITY):
 		var rect := cell(index)
-		var color := Color("#42666d") if (index % Estate.COLS + index / Estate.COLS) % 2 == 0 else Color("#385861")
-		if index == selected or (dragging and index == cell_at(pointer)):
-			color = Color("#537e80")
-		style(rect, color, Color("#78978f") if color.r > .3 else Color("#466b73"), 8, 0)
+		var alternate := (index % Estate.COLS + index / Estate.COLS) % 2 == 0
+		var highlighted := index == selected or (dragging and index == cell_at(pointer))
+		var color := Color("#91bdad") if alternate else Color("#729d99")
+		finish_surface(rect, Color("#cfc179") if highlighted else color, GOLD if highlighted else Color("#628f88"), false)
 		var piece = estate.state.board[index]
 		if piece != null and (not dragging or index != pressed):
-			var pulse := 1.0 + maxf(0, burst_time) * .17 if index == burst_index else 1.0
+			var pulse := 1.08 + maxf(0, burst_time) * .17 if index == burst_index else 1.08
 			piece_art(piece, rect, pulse)
 	if burst_time > 0 and burst_index >= 0:
 		var center := cell(burst_index).get_center()
@@ -314,7 +353,7 @@ func draw_board(height: float) -> void:
 
 func draw_footer(height: float) -> void:
 	var top := height - 101
-	style(Rect2(8, top, 404, 48), INK, Color("#527b80"))
+	finish_surface(Rect2(8, top, 404, 48), CREAM, BRASS)
 	var detail := status if Time.get_ticks_msec() < status_until else ""
 	if detail.is_empty():
 		if selected >= 0 and estate.state.board[selected] != null:
@@ -332,7 +371,7 @@ func draw_footer(height: float) -> void:
 			detail = "Tap the bakery oven for supplies. Fill an order above."
 		else:
 			detail = "Tap a generator for supplies. Drag matching items together."
-	caption(detail, Vector2(12, top + 29), 12, PAPER, 396, HORIZONTAL_ALIGNMENT_CENTER)
+	caption(detail, Vector2(12, top + 29), 12, BODY, 396, HORIZONTAL_ALIGNMENT_CENTER)
 	var labels := ["Menu", "Island", "Storage"]
 	for index in range(labels.size()):
 		button(labels[index], Rect2(8 + 102 * index, top + 56, 98, 37),
@@ -347,15 +386,20 @@ func draw_footer(height: float) -> void:
 
 func draw_overlay(height: float) -> void:
 	actions.clear()
-	draw_rect(Rect2(0, 0, 420, height), Color(0.02, .07, .1, .82))
 	if panel == "Scene":
 		draw_scene(height)
 		return
-	var top := maxf(38, (height - 650) / 2)
-	style(Rect2(14, top, 392, 645), Color("#163641"), Color("#b49166"), 21, 8)
-	caption("Item info" if panel == "Item" else panel, Vector2(34, top + 42), 21 if panel.length() >= 20 else 26, GOLD)
-	button("Close", Rect2(311, top + 15, 77, 36), open_panel.bind(""))
-	var y := top + 68
+	cover("workshop", Rect2(0, 0, 420, height), Color(.82, .79, .74), Vector2(.52, .48))
+	draw_rect(Rect2(0, 0, 420, height), Color(.09, .075, .09, .52))
+	var panel_height: float = PANEL_HEIGHTS[panel]
+	var top := (height - panel_height) / 2
+	finish_surface(Rect2(13, top, 394, panel_height), Color("#a56a49"), BRASS)
+	finish_surface(Rect2(20, top + 8, 380, panel_height - 16), CREAM, Color("#fff0ba"), false)
+	finish_surface(Rect2(29, top + 13, 300, 43), INK, BRASS)
+	var title := "Item info" if panel == "Item" else panel
+	raised_text(title, Vector2(34, top + 42), 20 if title.length() >= 20 else 24, GOLD, 290)
+	button("×", Rect2(343, top + 14, 44, 41), open_panel.bind(""))
+	var y := top + 71
 	match panel:
 		"Menu":
 			draw_main_menu(y)
@@ -365,26 +409,36 @@ func draw_overlay(height: float) -> void:
 			draw_ad_reward(y)
 		"Story":
 			for index in range(TITLES.size()):
-				button("%d. %s" % [index + 1, TITLES[index]], Rect2(34, y, 352, 53),
-					show_scene.bind(index), index <= estate.state.restored)
-				y += 63
-			caption("Restore the cottage to unlock new scenes.", Vector2(34, y + 18), 14)
+				var rect := Rect2(34, y + index * 98, 352, 89)
+				var unlocked: bool = index <= estate.state.restored
+				finish_surface(rect, INK if unlocked else Color("#696369"), BRASS)
+				var scene_art := Rect2(rect.position + Vector2(5, 5), Vector2(104, 79))
+				cover("story%d" % index, scene_art, Color.WHITE if unlocked else Color(.53, .52, .54), STORY_FOCUS[index][0])
+				raised_text(TITLES[index], rect.position + Vector2(113, 41), 16, GOLD, 231)
+				raised_text("Play scene" if unlocked else "Restore the cottage", rect.position + Vector2(113, 64), 13, PAPER, 231)
+				if unlocked:
+					actions.append({"rect": rect, "call": show_scene.bind(index)})
 		"Daily challenge", "Weekly challenge", "Monthly challenge":
 			var index := ["Daily challenge", "Weekly challenge", "Monthly challenge"].find(panel)
 			var progress: Dictionary = estate.state.periods[index]
-			caption("Merge items   %d / %d" % [progress.count, Estate.GOALS[index]], Vector2(34, y + 28), 18)
-			button("Claim %d gems" % Estate.PERIOD_REWARDS[index] if not progress.claimed else "Claimed",
-				Rect2(34, y + 58, 352, 46), reward_period.bind(index), not progress.claimed and progress.count >= Estate.GOALS[index], true)
+			var art: String = ["sprite_5_6", "sprite_2_1", "sprite_2_5"][index]
+			reward_card(y, art, "Merge items", progress.count, Estate.GOALS[index], Estate.PERIOD_REWARDS[index])
+			button("Claim" if not progress.claimed else "Claimed",
+				Rect2(34, y + 288, 352, 46), reward_period.bind(index), not progress.claimed and progress.count >= Estate.GOALS[index], true)
 		"Daily reward":
-			caption("Current login streak   %d / 7" % estate.state.streak, Vector2(34, y + 28), 18)
-			var claimed := int(estate.state.login_day) >= int(Estate.now() / 86400)
-			button("Claim today's coins and gems" if not claimed else "Claimed today", Rect2(34, y + 58, 352, 46), login_reward, not claimed, true)
+			var today := Estate.now() / 86400
+			var claimed := int(estate.state.login_day) >= today
+			reward_card(y, "sprite_5_6", "Login streak", estate.state.streak, 7, estate.login_streak_for_day(today))
+			button("Claim today's coins and gems" if not claimed else "Claimed today", Rect2(34, y + 288, 352, 46), login_reward, not claimed, true)
 		"Achievements":
 			var index := int(estate.state.achievements)
-			caption("Merge milestones   %d / %d claimed" % [index, Estate.ACHIEVEMENTS.size()], Vector2(34, y + 28), 18)
 			if index < Estate.ACHIEVEMENTS.size():
-				caption("%d / %d merges" % [estate.state.merges, Estate.ACHIEVEMENTS[index]], Vector2(34, y + 62), 16)
-				button("Claim %d gems" % (5 * (index + 1)), Rect2(34, y + 90, 352, 46), achievement_reward, estate.state.merges >= Estate.ACHIEVEMENTS[index], true)
+				var goal: int = Estate.ACHIEVEMENTS[index]
+				reward_card(y, "sprite_0_5", "Merge milestone %d" % (index + 1), estate.state.merges, goal, 5 * (index + 1))
+				button("Claim", Rect2(34, y + 288, 352, 46), achievement_reward, estate.state.merges >= goal, true)
+			else:
+				picture("sprite_0_5", Rect2(150, y + 25, 120, 120))
+				caption("All merge milestones claimed", Vector2(34, y + 187), 18, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
 		"Island":
 			draw_island(y)
 		"Storage":
@@ -405,27 +459,24 @@ func draw_overlay(height: float) -> void:
 			button("Discard", Rect2(34, y + 48, 165, 46), manage.bind("discard"))
 			button("Keep", Rect2(218, y + 48, 167, 46), open_panel.bind("Item"), true, true)
 		"Energy":
-			caption("Energy   %d / %d" % [estate.state.energy, Estate.ENERGY_MAX], Vector2(34, y + 30), 18)
+			var energy: int = estate.state.energy
+			finish_surface(Rect2(34, y, 352, 232), TEAL, BRASS)
+			cover("workshop", Rect2(41, y + 7, 338, 128), Color(.74, .70, .64), Vector2(.45, .31))
+			picture("sprite_5_4", Rect2(156, y + 8, 108, 108))
+			raised_text("%d / %d energy" % [energy, Estate.ENERGY_MAX], Vector2(34, y + 171), 22, PAPER, 352)
 			var elapsed := maxi(0, Estate.now() - int(estate.state.energy_clock))
 			var next := maxi(0, Estate.ENERGY_INTERVAL - elapsed)
-			var info := "Energy full" if estate.state.energy == Estate.ENERGY_MAX else "Next energy in %d:%02d" % [next / 60, next % 60]
-			caption(info, Vector2(34, y + 58), 15)
-			button("Refill for 10 gems", Rect2(34, y + 82, 352, 46), energy_reward, estate.state.gems >= 10 and estate.state.energy < Estate.ENERGY_MAX, true)
+			var info := "Energy full" if energy == Estate.ENERGY_MAX else "Next energy in %d:%02d" % [next / 60, next % 60]
+			raised_text(info, Vector2(34, y + 203), 15, GOLD, 352)
+			button("Refill for 10 gems", Rect2(34, y + 247, 352, 46), energy_reward, estate.state.gems >= 10 and energy < Estate.ENERGY_MAX, true)
 		"Shop":
-			picture("sprite_5_5", Rect2(144, y, 132, 132))
-			caption("Lantern Collection", Vector2(34, y + 162), 20)
-			caption("Adds golden lanterns around your island.", Vector2(34, y + 193), 14)
-			draw_purchase(Store.PRODUCT, Rect2(34, y + 213, 352, 48))
-			button("View Deluxe Pass", Rect2(34, y + 271, 352, 48), open_panel.bind("Deluxe Pass"))
-			button("Restore purchases", Rect2(34, y + 329, 352, 48), store.restore, store.platform_store != null and not store.restoring)
-			if Time.get_ticks_msec() < status_until:
-				caption(status, Vector2(34, y + 410), 13)
+			draw_shop(y)
 		"Settings":
 			button("Sound on" if estate.state.sound else "Sound off", Rect2(34, y, 352, 46), toggle_sound)
 
 func draw_main_menu(y: float) -> void:
 	menu_feature("Story", "story0", "Story", Rect2(34, y, 172, 155), Vector2(.46, .43))
-	menu_feature("5-Day Merge", "island", "5-Day Merge Challenge", Rect2(214, y, 172, 155), Vector2(.50, .43))
+	menu_feature("5-Day Merge", "workshop", "5-Day Merge Challenge", Rect2(214, y, 172, 155), Vector2(.50, .37))
 	var tiles := [
 		["Weekly", "sprite_2_1", "Weekly challenge"],
 		["Monthly", "sprite_2_5", "Monthly challenge"],
@@ -441,20 +492,22 @@ func draw_main_menu(y: float) -> void:
 		var tile: Array = tiles[index]
 		var rect := Rect2(34 + (index % 3) * 120, y + 166 + (index / 3) * 112, 112, 104)
 		var deluxe: bool = tile[2] == "Deluxe Pass"
-		style(rect, Color("#304b4c") if deluxe else Color("#234753"), Color("#deb477") if deluxe else Color("#5d858a"), 13, 3)
+		var tile_colors := [Color("#437b74"), Color("#566f9d"), Color("#87588f")]
+		finish_surface(rect, tile_colors[index % 3], GOLD if deluxe else BRASS)
 		var center := rect.position + Vector2(56, 37)
-		draw_circle(center, 28, Color("#345964"), true, -1, true)
+		draw_circle(center + Vector2(0, 2), 28, Color("#563e45"), true, -1, true)
+		draw_circle(center, 28, Color("#e6c891"), true, -1, true)
 		if tile[1].is_empty():
 			draw_settings_gear(center)
 		else:
 			picture(tile[1], Rect2(center - Vector2(31, 31), Vector2(62, 62)))
-		caption(tile[0], rect.position + Vector2(3, 88), 13, GOLD if deluxe else PAPER, 106, HORIZONTAL_ALIGNMENT_CENTER)
+		raised_text(tile[0], rect.position + Vector2(3, 88), 13, GOLD if deluxe else PAPER, 106)
 		actions.append({"rect": rect, "call": open_panel.bind(tile[2])})
 
 func menu_feature(label: String, art: String, destination: String, rect: Rect2, focus: Vector2) -> void:
-	style(rect, INK, Color("#b49166"), 13, 4)
+	finish_surface(rect, INK, BRASS)
 	cover(art, Rect2(rect.position + Vector2(7, 7), Vector2(rect.size.x - 14, 105)), Color.WHITE, focus)
-	caption(label, rect.position + Vector2(6, 137), 16, GOLD, rect.size.x - 12, HORIZONTAL_ALIGNMENT_CENTER)
+	raised_text(label, rect.position + Vector2(6, 137), 16, GOLD, rect.size.x - 12)
 	actions.append({"rect": rect, "call": open_panel.bind(destination)})
 
 func draw_settings_gear(center: Vector2) -> void:
@@ -463,12 +516,47 @@ func draw_settings_gear(center: Vector2) -> void:
 		var direction := Vector2.from_angle(angle)
 		draw_line(center + direction * 13, center + direction * 21, GOLD, 7, true)
 	draw_circle(center, 16, GOLD, true, -1, true)
-	draw_circle(center, 7, Color("#345964"), true, -1, true)
+	draw_circle(center, 7, Color("#694d36"), true, -1, true)
+
+func draw_shop(y: float) -> void:
+	cover("workshop", Rect2(35, y, 350, 118), Color.WHITE, Vector2(.51, .36))
+	var products := [
+		[Store.PRODUCT, "Lantern Collection", "sprite_5_5"],
+		[Store.DELUXE_PASS, "Deluxe Pass", "sprite_5_3"],
+	]
+	for index in range(products.size()):
+		var product: Array = products[index]
+		var rect := Rect2(34 + index * 180, y + 132, 172, 204)
+		finish_surface(rect, Color("#fff1ce"), BRASS)
+		picture(product[2], Rect2(rect.position + Vector2(36, 7), Vector2(100, 100)))
+		caption(product[1], rect.position + Vector2(0, 117), 16, BODY, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		var benefit := "Decorate your island" if index == 0 else "Extra event gems"
+		caption(benefit, rect.position + Vector2(0, 137), 12, BODY, rect.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		draw_purchase(product[0], Rect2(rect.position + Vector2(8, 148), Vector2(156, 43)))
+	button("View Deluxe Pass rewards", Rect2(34, y + 351, 352, 47), open_panel.bind("Deluxe Pass"))
+	button("Restore purchases", Rect2(34, y + 410, 352, 47), store.restore, store.platform_store != null and not store.restoring)
+	if Time.get_ticks_msec() < status_until:
+		caption(status, Vector2(34, y + 497), 13, BODY, 352)
+
+func reward_card(y: float, art: String, label: String, progress: int, goal: int, gems: int) -> void:
+	var rect := Rect2(34, y, 352, 274)
+	finish_surface(rect, TEAL, BRASS)
+	cover("workshop", Rect2(rect.position + Vector2(7, 7), Vector2(338, 122)), Color(.77, .73, .69), Vector2(.5, .39))
+	picture(art, Rect2(155, y + 7, 110, 110))
+	raised_text(label, Vector2(34, y + 157), 19, PAPER, 352)
+	var bar := Rect2(52, y + 174, 316, 29)
+	finish_surface(bar, INK, Color("#72a9a8"), false)
+	var ratio := clampf(float(progress) / goal, 0.0, 1.0)
+	if ratio > 0.0:
+		finish_surface(Rect2(bar.position, Vector2(maxf(9.0, bar.size.x * ratio), bar.size.y)), Color("#4d913a"), MINT, false)
+	raised_text("%d / %d" % [mini(progress, goal), goal], bar.position + Vector2(0, 20), 14, PAPER, bar.size.x)
+	picture("sprite_5_3", Rect2(164, y + 218, 40, 40))
+	raised_text("+%d" % gems, Vector2(204, y + 244), 18, GOLD, 53)
 
 func draw_purchase(product: String, rect: Rect2) -> void:
 	var label := "Buy · %s" % store.price_for(product)
 	if store.price_for(product).is_empty():
-		label = "Available in the mobile store" if OS.has_feature("web") else "Store price unavailable"
+		label = "Mobile store" if OS.has_feature("web") else "Price unavailable"
 	if store.is_pending(product):
 		label = "Payment pending"
 	if store.is_owned(product):
@@ -480,20 +568,26 @@ func draw_merge_event(y: float, deluxe: bool) -> void:
 	var day := estate.event_day(Estate.now())
 	var owned: bool = store.is_owned(Store.DELUXE_PASS)
 	var reward: int = Estate.DELUXE_GEMS if deluxe else Estate.EVENT_GEMS
-	caption("10 merges a day for five days", Vector2(34, y + 18), 17)
-	caption("%d gems per completed day" % reward if not deluxe else "%d extra gems per completed day" % reward, Vector2(34, y + 42), 14)
+	finish_surface(Rect2(34, y, 352, 134), Color("#695582"), BRASS)
+	cover("workshop", Rect2(40, y + 6, 340, 82), Color(.72, .66, .72), Vector2(.55, .39))
+	picture("sprite_5_3" if deluxe else "sprite_5_6", Rect2(45, y + 14, 70, 70))
+	raised_text("%d merges a day" % Estate.EVENT_GOAL, Vector2(116, y + 44), 22, PAPER, 260)
+	raised_text("+%d gems per day" % reward, Vector2(116, y + 72), 15, GOLD, 260)
 	if deluxe:
-		draw_purchase(Store.DELUXE_PASS, Rect2(34, y + 55, 352, 41))
+		draw_purchase(Store.DELUXE_PASS, Rect2(43, y + 92, 334, 35))
 	elif day < 0 or day >= Estate.EVENT_DAYS:
-		button("Start five-day challenge" if day < 0 else "Start next challenge", Rect2(34, y + 55, 352, 41), start_merge_event, true, true)
+		button("Start five-day challenge" if day < 0 else "Start next challenge", Rect2(43, y + 92, 334, 35), start_merge_event, true, true)
 	else:
-		caption("Day %d of %d" % [day + 1, Estate.EVENT_DAYS], Vector2(34, y + 83), 16, GOLD)
+		raised_text("Day %d of %d" % [day + 1, Estate.EVENT_DAYS], Vector2(42, y + 115), 16, PAPER, 336)
 	for index in range(Estate.EVENT_DAYS):
-		var row_y := y + 112 + index * 63
+		var row_y := y + 148 + index * 57
 		var complete: bool = event.counts[index] >= Estate.EVENT_GOAL
 		var claimed: bool = (int(event["deluxe_claimed" if deluxe else "claimed"]) & (1 << index)) != 0
-		style(Rect2(34, row_y, 352, 55), Color("#203f4b"), Color("#5b8385"), 10, 0)
-		caption("Day %d   ·   %d/%d merges" % [index + 1, event.counts[index], Estate.EVENT_GOAL], Vector2(45, row_y + 33), 15)
+		finish_surface(Rect2(34, row_y, 352, 51), Color("#fff0cc"), BRASS, false)
+		caption("Day %d" % (index + 1), Vector2(47, row_y + 30), 15)
+		caption("%d / %d" % [event.counts[index], Estate.EVENT_GOAL], Vector2(120, row_y + 30), 14)
+		picture("sprite_5_3", Rect2(185, row_y + 7, 35, 35))
+		caption(str(reward), Vector2(222, row_y + 30), 14)
 		var label := "Claim" if complete else "Upcoming"
 		if index == day and not complete:
 			label = "In progress"
@@ -501,15 +595,15 @@ func draw_merge_event(y: float, deluxe: bool) -> void:
 			label = "Ended"
 		if claimed:
 			label = "Claimed"
-		button(label, Rect2(270, row_y + 9, 103, 37), claim_merge_event.bind(index, deluxe), complete and not claimed and (not deluxe or owned), true)
+		button(label, Rect2(268, row_y + 7, 105, 36), claim_merge_event.bind(index, deluxe), complete and not claimed and (not deluxe or owned), true)
 	var link := "5-Day Merge Challenge" if deluxe else "Deluxe Pass"
-	button(link, Rect2(34, y + 434, 352, 43), open_panel.bind(link))
+	button(link, Rect2(34, y + 447, 352, 43), open_panel.bind(link))
 	if deluxe:
-		button("Restore purchases", Rect2(34, y + 488, 352, 43), store.restore, store.platform_store != null and not store.restoring)
+		button("Restore purchases", Rect2(34, y + 500, 352, 43), store.restore, store.platform_store != null and not store.restoring)
 
 func draw_ad_reward(y: float) -> void:
 	picture("sprite_5_3", Rect2(154, y + 24, 112, 112))
-	caption("Earn %d gems" % Estate.AD_GEMS, Vector2(34, y + 172), 24, GOLD)
+	caption("Earn %d gems" % Estate.AD_GEMS, Vector2(34, y + 172), 24, BODY)
 	var eligible: bool = estate.can_offer_ad_reward()
 	var detail := "Complete %d more orders to unlock." % maxi(0, estate.next_ad_reward_order() - int(estate.state.delivered))
 	if eligible:
@@ -621,7 +715,7 @@ func draw_item(y: float) -> void:
 		var supplies := TextParagraph.new()
 		supplies.width = 352
 		supplies.add_string("Produces %s" % ", ".join(outputs), ThemeDB.fallback_font, 14)
-		supplies.draw(get_canvas_item(), Vector2(34, y + 199), PAPER)
+		supplies.draw(get_canvas_item(), Vector2(34, y + 199), BODY)
 		var charge := "%d/%d taps ready" % [estate.generator_charges(piece, time), Estate.GENERATOR_TAPS]
 		if waiting > 0:
 			charge = "Recharging · %d:%02d" % [waiting / 60, waiting % 60]
@@ -636,7 +730,7 @@ func draw_item(y: float) -> void:
 		return
 	caption("Level %d" % (int(piece.level) + 1), Vector2(34, y + 179), 15)
 	piece_art({"kind": "generator", "chain": piece.chain, "level": 0, "lock": 0}, Rect2(34, y + 190, 46, 46))
-	caption("Source generator", Vector2(88, y + 208), 12, GOLD)
+	caption("Source generator", Vector2(88, y + 208), 12, BODY)
 	caption(Estate.GENERATORS[piece.chain], Vector2(88, y + 230), 17)
 	if piece.level > 0:
 		caption("Merge two %s to make this item." % Estate.CHAINS[piece.chain][piece.level - 1], Vector2(34, y + 259), 13)
@@ -653,13 +747,13 @@ func draw_item(y: float) -> void:
 	button("Discard", Rect2(34, y + 390, 352, 46), open_panel.bind("Discard item"))
 
 func draw_scene(height: float) -> void:
-	var target := Rect2(0, 0, 420, height * .65)
+	var target := Rect2(0, 0, 420, height)
 	var elapsed := clock - scene_started
 	var focus: Vector2 = camera_focus.lerp(STORY_FOCUS[chapter][line], smoothstep(0, .75, elapsed))
 	var zoom := 1.0 + minf(elapsed * .017, .095)
 	cover("story%d" % chapter, target, Color.WHITE, focus, zoom)
 	var y := height * .59
-	style(Rect2(14, y, 392, height - y - 18), INK, Color("#c49963"), 19)
+	finish_surface(Rect2(14, y, 392, height - y - 18), INK, BRASS)
 	caption(TITLES[chapter], Vector2(30, y + 43), 21, GOLD)
 	var paragraph := TextParagraph.new()
 	paragraph.width = 348

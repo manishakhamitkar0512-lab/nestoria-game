@@ -458,11 +458,16 @@ func claim_period(index: int) -> bool:
 	save()
 	return true
 
+func login_streak_for_day(day: int) -> int:
+	if day <= state.login_day:
+		return int(state.streak)
+	return mini(7, int(state.streak) + 1) if state.login_day == day - 1 else 1
+
 func claim_login(time: int) -> bool:
 	var day := time / 86400
 	if day <= state.login_day:
 		return false
-	state.streak = mini(7, int(state.streak) + 1) if state.login_day == day - 1 else 1
+	state.streak = login_streak_for_day(day)
 	state.login_day = day
 	state.coins += 20 + 10 * state.streak
 	state.gems += state.streak
