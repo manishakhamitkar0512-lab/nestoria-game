@@ -66,7 +66,7 @@ static func read_save(path: String) -> Dictionary:
 		return {}
 	var defaults := fresh()
 	for key in defaults:
-		if key in ["snow_stars", "storage_slots", "collection"] and not decoded.has(key):
+		if key in ["snow_stars", "storage_slots", "collection", "guided_start"] and not decoded.has(key):
 			continue
 		if not decoded.has(key):
 			return {}
@@ -172,9 +172,15 @@ static func fresh() -> Dictionary:
 		var frozen := item(i % CHAINS.size(), i % 3)
 		frozen.lock = 1
 		board[perimeter[i]] = frozen
+	for index in range(CAPACITY):
+		var x := index % COLS
+		var y := index / COLS
+		if board[index] == null and (y <= 1 or y >= 7 or x == 0 or x == COLS - 1 or index in [14, 15, 19, 26, 37, 45]):
+			board[index] = item((index + y) % CHAINS.size())
+			board[index].lock = 1
 	return {"snow_stars": 0, "storage_slots": STORAGE_START, "version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
 		"coins": 25, "gems": 10, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
-		"tutorial": 0, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
+		"tutorial": 0, "guided_start": true, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
 		"collection": Collection.fresh(), "sound": true, "order_ids": [0, 1, 2], "next_order": 3}
 
 func save() -> void:
@@ -356,14 +362,17 @@ func claim_bubble(index: int, time: int, rewarded := false) -> bool:
 	save()
 	return true
 
+func opening_order_pending() -> bool:
+	return state.get("guided_start", false) and int(state.delivered) == 0
+
 func order(slot: int) -> Dictionary:
 	var id := int(state.order_ids[slot])
 	var chain := id % CHAINS.size()
-	var level := mini(CHAINS[chain].size() - 1, 1 + id / 9)
+	var level := 2 if id == 0 and opening_order_pending() else mini(CHAINS[chain].size() - 1, 1 + id / 9)
 	var quantity := mini(3, 1 + id / 45)
 	var requirements := [{"chain": chain, "level": level, "quantity": quantity}]
 	var coins := (18 + 12 * (1 << level)) * quantity
-	var stars := 10 + (level - 1) * 5 + (quantity - 1) * 7
+	var stars := 10 if id == 0 and opening_order_pending() else 10 + (level - 1) * 5 + (quantity - 1) * 7
 	if id >= 12 and id % 3 == 0:
 		requirements.append({"chain": (chain + 1) % CHAINS.size(), "level": maxi(0, level - 2), "quantity": 1})
 		stars += 5

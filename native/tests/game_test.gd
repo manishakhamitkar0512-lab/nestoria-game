@@ -20,6 +20,7 @@ func run() -> void:
 	for step in range(3):
 		game.advance_scene()
 	assert(game.panel == "" and game.estate.state.seen == 1)
+	assert(game.opening_hint().cells == [22, 23])
 	for board_height in [531.0, 590.0, 740.0]:
 		game.board = Rect2(6, 180, 408, board_height)
 		for index in range(Estate.CAPACITY):
@@ -33,6 +34,13 @@ func run() -> void:
 	assert(game.dragging)
 	tap(game, destination, false)
 	assert(not game.dragging and game.estate.state.merges == 1)
+	assert(game.opening_hint().cells == [23, 24])
+	assert(game.estate.move(23, 24) == "merge")
+	assert(game.opening_hint().cells == [1])
+	assert(game.estate.spawn(1, Estate.now()))
+	assert(game.opening_hint().get("serve", false))
+	game.fulfill(0)
+	assert(game.opening_hint().is_empty() and game.order_receipts[0].opening)
 	game.estate.state.snow_stars = 1000
 	game.open_panel("Island")
 	game.repair()
@@ -104,6 +112,7 @@ func run() -> void:
 	broken.close()
 	var recovered := Estate.new()
 	var legacy := recovered.state.duplicate(true)
+	legacy.erase("guided_start")
 	legacy.erase("snow_stars")
 	legacy.erase("storage_slots")
 	var old_save := FileAccess.open(Estate.SAVE, FileAccess.WRITE)
@@ -111,6 +120,7 @@ func run() -> void:
 	old_save.close()
 	var migrated := Estate.new()
 	assert(migrated.state.coins == legacy.coins and migrated.state.board == legacy.board)
+	assert(not migrated.opening_order_pending() and migrated.order(0).level == 1)
 	assert(migrated.state.storage_slots == 16 and migrated.state.snow_stars == 0)
 	# Return to the recovery fixture before checking backup behavior.
 	var corrupted := FileAccess.open(Estate.SAVE, FileAccess.WRITE)

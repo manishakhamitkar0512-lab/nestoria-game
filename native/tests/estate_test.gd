@@ -15,20 +15,20 @@ func _initialize() -> void:
 	check(estate.move(24, 22) == "", "Locked source must remain in place")
 	check(estate.move(22, 23) == "merge", "Matching flour should merge")
 	check(estate.state.board[30].lock == 0, "Adjacent snow should clear")
+	check(not estate.deliver(0), "A bread roll order must reject dough")
 	check(estate.move(23, 24) == "merge", "Matching dough should clear a cobweb")
 	check(estate.state.board[24].level == 2, "Cobweb merge should produce a bread roll")
-	check(not estate.deliver(0), "An order without its precise item must fail")
-	estate.state.board[19] = Estate.item(0, 1)
-	check(estate.deliver(0), "Matching order must complete")
-	check(estate.state.coins == 67, "Delivery coins must be awarded exactly once")
-	check(estate.state.board[19] == null, "Delivered item must be consumed")
+	check(estate.deliver(0), "The first bread roll must complete the opening order")
+	check(estate.state.coins == 91, "Delivery coins must be awarded exactly once")
+	check(estate.state.board[24] == null, "Delivered item must be consumed")
+	check(not estate.opening_order_pending(), "Opening ends after the first delivery")
 	check(estate.state.order_ids[0] == 3, "Delivery must rotate its slot")
 	for index in range(1, 6):
 		check(estate.spawn(index, time), "Each generator must produce an item")
 	check(estate.state.energy == 95, "Generator charge must consume energy")
 	estate.tick(time + 241)
 	check(estate.state.energy == 97, "Offline regeneration must count complete intervals")
-	check(estate.manage(24, "store"), "Unlocked items should enter storage")
+	check(estate.manage(30, "store"), "Unlocked items should enter storage")
 	check(estate.withdraw(0), "Stored items should return to the board")
 	check(not estate.manage(1, "discard"), "Generator must survive discarding")
 	estate.state.coins = 1000
@@ -44,11 +44,17 @@ func _initialize() -> void:
 	blueprint.state.board[17] = Estate.item(1)
 	check(blueprint.move(17, 0) == "swap" and blueprint.state.board[0].chain == 1, "Unfrozen different items can swap")
 	for tap in range(Estate.GENERATOR_TAPS):
-		check(blueprint.spawn(1, time), "Generator must allow its full set of charges")
+		var free := blueprint.empty_near(1)
+		check(free >= 0 and blueprint.spawn(1, time), "Generator must allow its full set of charges")
+		if free >= 0:
+			blueprint.state.board[free] = null
 	check(not blueprint.spawn(1, time) and blueprint.generator_wait(blueprint.state.board[1], time) == 180, "Generator must stop for three minutes")
 	check(blueprint.boost_generator(1, time) and blueprint.state.gems == 5, "Gems must recharge a cooling generator")
 	for tap in range(Estate.GENERATOR_TAPS):
-		check(blueprint.spawn(1, time), "A refreshed generator must allow all charges")
+		var free := blueprint.empty_near(1)
+		check(free >= 0 and blueprint.spawn(1, time), "A refreshed generator must allow all charges")
+		if free >= 0:
+			blueprint.state.board[free] = null
 	check(blueprint.spawn(1, time + 180), "Generator must resume after cooldown")
 	blueprint.state.board[31] = Estate.item(0, 3)
 	var bubble_index := blueprint.empty_near(31)

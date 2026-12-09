@@ -98,7 +98,7 @@ func _ready() -> void:
 	bold.base_font = ThemeDB.fallback_font
 	bold.variation_embolden = .46
 	ui_font = bold
-	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2", "pack_art"]:
+	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2", "pack_art", "frost_parcel"]:
 		load_art(path)
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
@@ -123,7 +123,7 @@ func _ready() -> void:
 		show_scene(0)
 
 func load_art(name: String) -> void:
-	var extension := "png" if name == "pack_art" or name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
+	var extension := "png" if name in ["pack_art", "frost_parcel"] or name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
 	var path := "res://art/%s.%s" % [name, extension]
 	if ResourceLoader.exists(path):
 		textures[name] = load(path)
@@ -229,7 +229,7 @@ func cell_at(point: Vector2) -> int:
 
 func asset(piece: Dictionary) -> String:
 	if piece.lock == 1:
-		return "sprite_5_0"
+		return "frost_parcel" if textures.has("frost_parcel") else "sprite_5_0"
 	var column := 6 if piece.kind == "generator" else int(piece.level)
 	return "sprite_%d_%d" % [int(piece.chain), column]
 
@@ -237,11 +237,8 @@ func piece_art(piece: Dictionary, rect: Rect2, scale_factor := 1.0) -> void:
 	var side := minf(rect.size.x, rect.size.y) * scale_factor
 	var square := Rect2(rect.get_center() - Vector2.ONE * side / 2, Vector2.ONE * side)
 	picture(asset(piece), square)
-	if piece.lock == 1:
-		var glimpse := square.grow(-side * .26)
-		picture("sprite_%d_%d" % [piece.chain, piece.level], glimpse, Color(.76, .9, 1.0, .9))
-	elif piece.lock == 2:
-		picture("sprite_5_1", Rect2(rect.get_center(), Vector2.ONE * side * .45))
+	if piece.lock == 2:
+		picture("sprite_5_1", Rect2(square.position + Vector2(side * .31, side * .30), Vector2.ONE * side * .61))
 	if piece.kind == "generator" and piece.level > 0:
 		caption("+%d" % piece.level, rect.end - Vector2(18, 5), 10, GOLD)
 	if piece.kind == "bubble":
@@ -264,27 +261,33 @@ func _draw() -> void:
 	cover("workshop", Rect2(Vector2.ZERO, size), Color(.42, .45, .46))
 	draw_set_transform(offset, 0, Vector2.ONE * layout_scale)
 	cover("workshop", Rect2(0, 0, 420, height), Color(.92, .88, .82), Vector2(.5, .42))
-	draw_header()
+	var hint := opening_hint() if panel.is_empty() else {}
+	draw_header(hint)
 	draw_board(height)
+	draw_opening_hint(hint)
 	draw_footer(height)
 	if panel != "":
 		draw_overlay(height)
 
-func draw_header() -> void:
-	finish_surface(Rect2(8, 8, 112, 42), INK, BRASS)
-	raised_text("Nestoria", Vector2(12, 36), 21, GOLD, 104)
+func draw_header(hint: Dictionary) -> void:
+	cover("island", Rect2(0, 0, 420, 222), Color(.85, .93, 1.0), Vector2(.48, .16))
+	style(Rect2(0, 0, 420, 55), Color(.08, .18, .28, .54), Color.TRANSPARENT, 0, 0)
+	finish_surface(Rect2(9, 7, 43, 43), Color("#2f6d79"), Color("#ffe6b0"))
+	picture("customer_0", Rect2(12, 10, 37, 37))
+	actions.append({"rect": Rect2(9, 7, 43, 43), "call": open_panel.bind("Menu")})
 	var amounts := [estate.state.energy, estate.state.snow_stars, estate.state.coins, estate.state.gems]
 	for index in range(amounts.size()):
-		var rect := Rect2(126 + index * 72, 12, 70, 34)
+		var rect := Rect2(57 + index * 89, 12, 84, 34)
 		finish_surface(rect, CREAM, BRASS)
 		if index == 1:
 			draw_snow_star(rect.position + Vector2(15, 17), 10.0)
 		else:
 			picture("sprite_5_%d" % [[4, 0, 2, 3][index]], Rect2(rect.position + Vector2(-2, 0), Vector2(34, 34)))
-		caption(str(int(amounts[index])), rect.position + Vector2(25, 22), 13, BODY, 43, HORIZONTAL_ALIGNMENT_CENTER)
+		caption(str(int(amounts[index])), rect.position + Vector2(25, 22), 15, BODY, 55, HORIZONTAL_ALIGNMENT_CENTER)
 		if index == 0 or index == 3:
 			actions.append({"rect": rect, "call": open_panel.bind("Energy" if index == 0 else "Shop")})
-	for slot in range(3):
+	var first_order: bool = estate.opening_order_pending() or order_receipts.get(0, {}).get("opening", false)
+	for slot in range(1 if first_order else 3):
 		var receipt: Dictionary = order_receipts.get(slot, {})
 		var completed := not receipt.is_empty()
 		var request: Dictionary = receipt.request if completed else estate.order(slot)
@@ -294,33 +297,41 @@ func draw_header() -> void:
 			wanted += int(requirement.quantity)
 			have += int(requirement.quantity) if completed else mini(int(requirement.quantity), estate.order_matches(requirement).size())
 		var order_id: int = receipt.id if completed else int(estate.state.order_ids[slot])
-		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
-		finish_surface(rect, CREAM, Color("#8cb653") if completed else BRASS)
-		var portrait := Rect2(rect.position + Vector2(4, 4), Vector2(60, 62))
-		finish_surface(portrait, Color("#b27650"), BRASS, false)
-		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-2))
+		var rect := Rect2(9 + 135 * slot, 69, 129, 108)
+		if first_order:
+			rect = Rect2(16, 63, 211, 115)
+		var edge := MINT if completed or have >= wanted else Color("#e6d1a5")
+		finish_surface(rect, Color("#f3e4ca"), edge)
+		var portrait_side := 90.0 if first_order else 58.0
+		var portrait := Rect2(rect.position + Vector2(6, 6), Vector2.ONE * portrait_side)
+		finish_surface(portrait, Color("#ba8c74"), BRASS, false)
+		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-3))
+		caption("+%d coins" % request.coins, rect.position + Vector2(3, rect.size.y - 7), 12, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
 		if request.required.size() == 1:
-			piece_art(Estate.item(request.chain, request.level), Rect2(rect.position + Vector2(68, 2), Vector2(38, 38)))
+			var side := 54.0 if first_order else 45.0
+			piece_art(Estate.item(request.chain, request.level), Rect2(rect.end.x - side - 12, rect.position.y + 7, side, side))
 		else:
 			for index in range(request.required.size()):
 				var requirement: Dictionary = request.required[index]
-				var origin := rect.position + Vector2(61 + 30 * index, 1)
-				piece_art(Estate.item(requirement.chain, requirement.level), Rect2(origin, Vector2(30, 30)))
-				caption(str(requirement.quantity), origin + Vector2(22, 36), 10, BODY)
-		var order_button := Rect2(rect.position + Vector2(64, 40), Vector2(63, 25))
+				var origin := rect.position + Vector2(64 + 30 * index, 7)
+				piece_art(Estate.item(requirement.chain, requirement.level), Rect2(origin, Vector2(27, 27)))
+				caption(str(requirement.quantity), origin + Vector2(10, 39), 10, BODY)
+		var order_button := Rect2(rect.end.x - 63, rect.end.y - 40, 56, 33)
+		if first_order:
+			order_button = Rect2(rect.end.x - 104, rect.end.y - 46, 95, 38)
 		if completed:
 			finish_surface(order_button, Color("#39713b"), MINT, false)
 			draw_order_check(order_button.get_center(), true)
 		elif have >= wanted:
-			button("+%d" % request.stars, order_button, fulfill.bind(slot), true, true)
-			draw_snow_star(order_button.position + Vector2(10, 12), 6.0)
-			var check_at := rect.position + Vector2(114, 19) if request.required.size() == 1 else order_button.end - Vector2(10, 12)
-			draw_order_check(check_at, true)
+			button("Serve", order_button, fulfill.bind(slot), true, true)
+			if hint.get("serve", false) and slot == 0:
+				var ring := order_button.grow(2 + sin(clock * 4))
+				draw_rect(ring, GOLD, false, 2, true)
 		else:
-			button("%d/%d" % [have, wanted], order_button, fulfill.bind(slot), false)
+			button("%d / %d" % [have, wanted], order_button, fulfill.bind(slot), false)
 	var daily: Dictionary = estate.state.periods[0]
 	button("Daily challenge   %d / %d" % [mini(daily.count, Estate.GOALS[0]), Estate.GOALS[0]],
-		Rect2(8, 138, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
+		Rect2(8, 187, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
 
 func draw_snow_star(center: Vector2, radius := 10.0) -> void:
 	var outline := PackedVector2Array()
@@ -338,15 +349,15 @@ func draw_order_check(center: Vector2, filled: bool) -> void:
 	draw_polyline(PackedVector2Array([center + Vector2(-4,0), center + Vector2(-1,3), center + Vector2(5,-4)]), Color("#205732"), 2.6, true)
 
 func draw_board(height: float) -> void:
-	board = Rect2(6, 180, 408, height - 289)
-	finish_surface(board.grow(5), Color("#935d48"), BRASS)
-	style(board, Color("#3e453e"), Color("#6e5045"), 6, 0)
+	board = Rect2(13, 235, 394, minf(height - 345, 534))
+	finish_surface(board.grow(5), Color("#234758"), Color("#add0d2"))
+	style(board, Color("#31525f"), Color("#638e99"), 6, 0)
 	for index in range(Estate.CAPACITY):
 		var rect := cell(index)
 		var alternate := (index % Estate.COLS + index / Estate.COLS) % 2 == 0
 		var highlighted := index == selected or (dragging and index == cell_at(pointer))
-		var color := Color("#91bdad") if alternate else Color("#729d99")
-		finish_surface(rect, Color("#cfc179") if highlighted else color, GOLD if highlighted else Color("#628f88"), false)
+		var color := Color("#88aeb8") if alternate else Color("#7198a8")
+		finish_surface(rect, Color("#cfc179") if highlighted else color, GOLD if highlighted else Color("#638e99"), false)
 		var piece = estate.state.board[index]
 		if piece != null and (not dragging or index != pressed):
 			var pulse := 1.08 + maxf(0, burst_time) * .17 if index == burst_index else 1.08
@@ -359,6 +370,63 @@ func draw_board(height: float) -> void:
 			draw_circle(point, burst_time * 4, Color(1, .84, .43, burst_time))
 	if dragging and pressed >= 0:
 		piece_art(estate.state.board[pressed], Rect2(pointer - Vector2(32, 32), Vector2(64, 64)))
+
+func opening_hint() -> Dictionary:
+	if not estate.opening_order_pending():
+		return {}
+	var bread: Array[int] = estate.order_matches(estate.order(0).required[0])
+	var oven := -1
+	var web := -1
+	for index in range(Estate.CAPACITY):
+		var piece = estate.state.board[index]
+		if piece == null or piece.chain != 0:
+			continue
+		if piece.kind == "generator":
+			oven = index
+		elif piece.kind == "item" and piece.level == 1 and piece.lock == 2:
+			web = index
+	if not bread.is_empty():
+		if oven >= 0 and int(estate.state.board[oven].get("charges", 0)) == 0:
+			return {"title": "The oven is ready", "copy": "Tap it to make another bag of flour.", "cells": [oven]}
+		return {"title": "The bread is ready!", "copy": "Tap Serve to give Mira her order.", "cells": [bread[0]], "serve": true}
+	var dough: Array[int] = estate.order_matches(Estate.item(0, 1))
+	if web >= 0 and not dough.is_empty():
+		return {"title": "There’s dough under the cobweb", "copy": "Drag your dough onto the matching piece.", "cells": [dough[0], web], "drag": true}
+	var flour: Array[int] = estate.order_matches(Estate.item(0))
+	if flour.size() >= 2:
+		return {"title": "Let’s make dough", "copy": "Drag one flour bag onto the other.", "cells": [flour[0], flour[1]], "drag": true}
+	if dough.size() >= 2:
+		return {"title": "Bake a bread roll", "copy": "Merge two pieces of dough.", "cells": [dough[0], dough[1]], "drag": true}
+	return {"title": "Make more flour", "copy": "Tap the bakery oven for another bag.", "cells": [oven] if oven >= 0 else []}
+
+func draw_opening_hint(hint: Dictionary) -> void:
+	# Paint the dim layer between the board and the highlighted pieces. It
+	# never intercepts touch input or hides the piece being dragged.
+	if hint.is_empty() or dragging:
+		return
+	draw_rect(board, Color(.04, .12, .22, .32))
+	for index in hint.cells:
+		var rect := cell(index)
+		finish_surface(rect.grow(-1), Color("#91d2d3"), Color("#edffef"), false)
+		var piece: Dictionary = estate.state.board[index]
+		piece_art(piece, rect, 1.08)
+		draw_rect(rect.grow(-2), Color("#ceffef"), false, 2, true)
+	if hint.get("drag", false):
+		var a := cell(hint.cells[0]).get_center()
+		var b := cell(hint.cells[1]).get_center()
+		var position := a.lerp(b, smoothstep(0.0, 1.0, fposmod(clock, 1.65) / 1.65))
+		draw_circle(position + Vector2(0, 15), 5, Color("#fff6d6"), true, -1, true)
+		draw_arc(position + Vector2(0, 15), 8, 0, TAU, 22, Color("#3d6266"), 1.6, true)
+	var top := board.position.y + 16.0
+	for index in hint.cells:
+		if cell(index).position.y < top + 65.0:
+			top = board.end.y - 77.0
+			break
+	var note := Rect2(41, top, 338, 65)
+	finish_surface(note, Color("#fff2d9"), BRASS)
+	caption(hint.title, Vector2(47, top + 26), 17, BODY, 326, HORIZONTAL_ALIGNMENT_CENTER)
+	caption(hint.copy, Vector2(47, top + 49), 13, BODY, 326, HORIZONTAL_ALIGNMENT_CENTER)
+
 
 func draw_footer(height: float) -> void:
 	var top := height - 101
@@ -1108,8 +1176,9 @@ func fulfill(slot: int) -> void:
 		return
 	var request: Dictionary = estate.order(slot)
 	var id: int = estate.state.order_ids[slot]
+	var opening: bool = estate.opening_order_pending()
 	if estate.deliver(slot):
-		order_receipts[slot] = {"request": request, "id": id, "until": clock + 1.45}
+		order_receipts[slot] = {"request": request, "id": id, "opening": opening, "until": clock + 1.45}
 		play_sound("reward")
 		var reward := "+%d Snow Stars  ·  +%d coins" % [request.stars, request.coins]
 		if int(estate.state.delivered) % 3 == 0:
