@@ -110,6 +110,10 @@ export function connectFestival({state, save, sound, showBoard, sheet}) {
     save();
     sound(result === 'merge' ? 'merge' : 'tap');
     paint();
+    if (result === 'merge') {
+      cells[target].classList.remove('merge-flash');
+      requestAnimationFrame(() => cells[target].classList.add('merge-flash'));
+    }
     status(result === 'merge' ? 'You made ' + rotation.theme.items[run.board[target].level] + ' · −1 Event Energy' : '');
     return true;
   }

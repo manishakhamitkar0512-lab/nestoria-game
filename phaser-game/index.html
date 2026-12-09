@@ -19,8 +19,8 @@
     <section class="dashboard" id="dashboard" hidden aria-label="Merge board">
       <header class="hud">
         <button id="menu" class="square" aria-label="Main menu"><img src="art/customer_0.png" alt=""></button>
-        <span data-balance="energy"></span><span data-balance="stars"></span>
-        <span data-balance="coins"></span><span data-balance="gems"></span>
+        <button data-balance="energy" id="energy-menu"></button><span data-balance="stars"></span>
+        <span data-balance="coins"></span><button data-balance="gems" id="shop-menu"></button>
       </header>
       <div class="event-energy-bar">
         <span id="event-energy-balance">Event Energy · 0</span>
@@ -50,6 +50,7 @@
         </section>
         <div class="lane-labels"><h3>Free rewards</h3><span aria-hidden="true"></span><h3>Deluxe Pass</h3></div>
         <ol id="milestones" class="milestones" aria-label="Reward milestones"></ol>
+        <section id="trail-bank" class="village-section" aria-label="Deluxe Bonus Bank"></section>
         <p id="trail-notice" class="trail-notice" aria-live="polite"></p>
       </div>
     </section>

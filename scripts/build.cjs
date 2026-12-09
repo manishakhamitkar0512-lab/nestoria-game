@@ -10,7 +10,7 @@ function copyMatching(source, destination, matches) {
   }
 }
 
-copyMatching(join(project,'phaser-game'), output, /^(index\.html|game\.css|game\.mjs|estate\.mjs|lantern-trail\.jpg|festival(?:-view)?\.mjs|festival-[a-z]+(?:-\d)?\.(?:jpg|png))$/);
+copyMatching(join(project,'phaser-game'), output, /^(index\.html|game\.css|game\.mjs|estate\.mjs|lantern-trail\.jpg|(?:village|festival)(?:-view)?\.mjs|festival-[a-z]+(?:-\d)?\.(?:jpg|png))$/);
 copyMatching(join(project,'native','art'), join(output,'art'), /\.(png|jpg)$/);
 copyMatching(join(project,'native','audio'), join(output,'audio'), /\.wav$/);
 copyFileSync(require.resolve('phaser/dist/phaser.min.js'), join(output,'phaser.min.js'));

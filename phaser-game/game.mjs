@@ -1,10 +1,13 @@
 import * as Estate from './estate.mjs';
 import { connectFestival } from './festival-view.mjs';
 import { collectEnergy } from './festival.mjs';
+import * as Village from './village.mjs';
+import { connectVillage } from './village-view.mjs';
 
 const {COLS, ROWS, GOAL, DAYS, DAY} = Estate;
 const $ = id => document.getElementById(id);
 const state = Estate.load(window.localStorage);
+const villageState = Village.village(state);
 const art = name => 'art/' + name;
 const icon = {energy:'sprite_5_4', stars:'sprite_5_6', coins:'sprite_5_2', gems:'sprite_5_3'};
 const textureName = piece => 'sprite_' + piece.chain + '_' + (piece.kind === 'generator' ? 6 : piece.level);
@@ -28,6 +31,25 @@ function save() {
   catch { $('board-status').textContent = 'Local saving is unavailable in this browser.'; }
 }
 function message(text) { $('board-status').textContent = text; }
+function rewardFlight(from,to,texture) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !from || !to) return;
+  const start = from.getBoundingClientRect(), end = to.getBoundingClientRect();
+  for (let i = 0; i < 5; i++) {
+    const token = image(texture);
+    token.className = 'reward-flight';
+    token.style.left = (start.x + start.width / 2 - 16) + 'px';
+    token.style.top = (start.y + start.height / 2 - 16) + 'px';
+    document.body.append(token);
+    const dx = end.x + end.width / 2 - start.x - start.width / 2;
+    const dy = end.y + end.height / 2 - start.y - start.height / 2;
+    const motion = token.animate([
+      {transform:'scale(.55)',opacity:0},
+      {transform:'translate(' + (i-2)*18 + 'px, -34px) scale(1.1)',opacity:1,offset:.38},
+      {transform:'translate(' + dx + 'px, ' + dy + 'px) scale(.42)',opacity:.15}
+    ],{duration:600,delay:i*40,easing:'ease-in-out'});
+    motion.onfinish = () => token.remove();
+  }
+}
 function image(path, alt = '') {
   const img = document.createElement('img');
   img.src = path;
@@ -64,6 +86,10 @@ function renderHud() {
     const label = key === 'stars' ? 'Snow Stars' : key[0].toUpperCase() + key.slice(1);
     balance.replaceChildren(image(art(icon[key] + '.png'), label), document.createTextNode(String(state[key])));
   }
+  $('energy-menu').setAttribute('aria-label','Energy · ' + state.energy);
+  $('shop-menu').setAttribute('aria-label','Village shop · ' + state.gems + ' gems');
+  $('menu').firstElementChild.src = art('customer_' + villageState.profile.avatar + '.png');
+  $('menu').dataset.frame = villageState.profile.frame;
   $('daily').textContent = 'Daily Challenge · ' + Math.min(state.goalCounts.Daily ?? 0, 10) + '/10';
   const waiting = state.eventEnergyPending ?? 0;
   $('event-energy-balance').textContent = 'Event Energy · ' + (state.eventEnergy ?? 0);
@@ -83,15 +109,21 @@ function renderOrders() {
     portrait.className = 'portrait';
     const needs = element('div', '', 'needs');
     for (const need of request.items) {
-      needs.append(image(art(textureName({...need,kind:'item'}) + '.png'), Estate.CHAINS[need.chain][need.level]));
+      const ingredient = element('span','','order-ingredient');
+      const ready = Estate.matches(state,need).length >= need.quantity;
+      ingredient.append(image(art(textureName({...need,kind:'item'}) + '.png'), Estate.CHAINS[need.chain][need.level]));
+      if (ready && !completed) ingredient.append(element('b','✓'));
+      needs.append(ingredient);
       if (need.quantity > 1) needs.append(document.createTextNode('×' + need.quantity));
     }
     const serve = control(completed ? 'Served ✓' : available ? 'Serve' : '+' + request.coins + ' coins', () => {
       const order = Estate.serve(state, slot);
       if (!order) return;
+      Village.recordOrder(state,order);
       lastReceipt = {slot, order};
       receiptUntil = Date.now() + 1400;
       sound('reward');
+      rewardFlight(card,document.querySelector('[data-balance="coins"]'),art('sprite_5_2.png'));
       update('Order served · +' + order.coins + ' coins · +' + order.stars + ' Snow Stars');
       setTimeout(renderOrders, 1430);
     }, {disabled:!available});
@@ -107,7 +139,7 @@ function openingHint() {
   const oven = state.board.findIndex(piece => piece?.kind === 'generator' && piece.chain === 0);
   if (bread.length) {
     if (oven >= 0 && !state.board[oven].used) return {text:'Tap the bakery oven for flour, then serve Mira.', cells:[oven]};
-    return {text:'The bread is ready. Tap Serve on Mira’s order.', cells:bread};
+    return {text:'The bread is ready. Tap Serve on Mira’s order.', cells:bread,order:true};
   }
   const dough = Estate.matches(state, Estate.item(0,1));
   const web = state.board.findIndex(piece => piece?.chain === 0 && piece.level === 1 && piece.lock === 2);
@@ -120,6 +152,7 @@ function openingHint() {
 function renderTutorial() {
   const hint = openingHint(), tutorial = $('tutorial');
   tutorial.hidden = !hint;
+  $('orders').classList.toggle('tutorial-focus',Boolean(hint?.order));
   if (!hint) return;
   tutorial.textContent = hint.text;
   tutorial.classList.toggle('low', hint.cells.some(index => index >= 0 && index < 14));
@@ -225,6 +258,14 @@ class MergeBoard extends Phaser.Scene {
       web.setVisible(piece?.lock === 2);
       if (piece) object.setTexture(piece.lock === 1 ? 'frost_parcel' : textureName(piece)).setPosition(x+36,y+36).setDisplaySize(67,67);
       if (piece?.lock === 2) web.setPosition(x+44,y+47).setDisplaySize(45,45);
+      if (active.length && !highlighted) {
+        this.tiles.fillStyle(0x121f38,.48).fillRoundedRect(x+1,y+1,SIZE-2,SIZE-2,7);
+        object.setTint(0x919cb0);
+        web.setTint(0x919cb0);
+      } else {
+        object.clearTint();
+        web.clearTint();
+      }
     });
   }
   spark(index) {
@@ -325,6 +366,17 @@ function renderTrail() {
     row.append(cardForPrize(index,false,count,day),marker,cardForPrize(index,true,count,day));
     return row;
   }));
+  const bank = state.event?.bank ?? 0;
+  const bankMeter = document.createElement('progress');
+  bankMeter.max = 15;
+  bankMeter.value = Math.min(15,bank);
+  bankMeter.setAttribute('aria-label','Bonus Bank progress');
+  $('trail-bank').replaceChildren(element('h3','Bonus Bank'),
+    element('p',state.event?.counts.every(count=>count>=GOAL) ? bank + '/15 bonus merges' : 'Complete all five trail milestones to start filling the bank.'),
+    bankMeter,control(state.event?.bankClaimed?'Bank claimed':'Claim Diamond Pack + 10 gems',() => {
+      if (!Estate.claimTrailBank(state)) return;
+      sound('reward'); save(); renderTrail();
+    },{disabled:bank<15||state.event?.bankClaimed,gold:true}));
 }
 
 function sheet(title, contents) {
@@ -338,6 +390,7 @@ function actions(items) {
   return wrapper;
 }
 const festival = connectFestival({state,save,sound,showBoard,sheet});
+const village = connectVillage({state,sheet,control,element,image,actions,update,sound,showMenu,art,textureName});
 function showGoal(period) {
   if (Estate.tick(state,Date.now())) save();
   const [need, gems, pack] = Estate.TARGETS[period];
@@ -353,6 +406,10 @@ function showGoal(period) {
 }
 function showMenu() {
   sheet('Nestoria', [actions([
+    control('Player profile',village.profile), control('Village shop',village.shop),
+    control('Chest cabinet',village.chests), control('Card album',village.album),
+    control('Harbour Rally',village.race), control('Harbour Bonus Trail',village.bonus),
+    control('Market Treasures',village.market),
     control('Story', () => storyIndex()), control('Weekly Challenge', () => showGoal('Weekly')),
     control('5-Day Event',festival.open),
     control('Monthly Challenge', () => showGoal('Monthly')), control('Deluxe Challenge',openTrail,{gold:true}),
@@ -386,37 +443,67 @@ function showAchievements() {
     },{disabled:state.merges < goal,gold:true})]);
 }
 const chapters = [
-  ['The Key in the Storm','Mira finds a key among the storm debris. The warmth of her grandmother’s bakery is worth rebuilding.'],
-  ['The Recipe Beneath the Floor','Beneath a loose floorboard, Mira and Finn discover the recipe book that once brought the village together.'],
-  ['A Light for Nestoria','The island lights up as neighbors bring their own stories back to the harbor.'],
+  ['The Key in the Storm',[['Mira','The storm took Grandma’s sign. Look, the key is still here.'],['Finn','Then we can get inside. I’ll clear the steps.'],['Mira','Let’s get the oven warm. Someone will come looking for bread.']]],
+  ['The Recipe Beneath the Floor',[['Finn','Something’s making this floorboard stick. Can you lift that end?'],['Mira','Grandma’s recipe book! She wrote down what every neighbour liked.'],['Finn','Leave it open by the oven. We’ll need it when the village comes back.']]],
+  ['A Light for Nestoria',[['Mira','The lantern is lit. Boats can find the harbour again.'],['Finn','I can see the first sail already.'],['Mira','Put another loaf in. They’ve had a long trip.']]],
 ];
 function storyIndex() {
   sheet('Story', [actions(chapters.map(([title],index) => control(title,() => showChapter(index),{disabled:index>state.restored})))]);
 }
-function showChapter(index) {
+function showChapter(index,page = 0) {
   const illustration = image(art('story' + index + '.jpg'),chapters[index][0]);
-  illustration.className = 'sheet-art';
-  sheet(chapters[index][0],[illustration,element('p',chapters[index][1]),control('Return to board',() => $('sheet').close(),{gold:true})]);
+  illustration.className = 'sheet-art cinematic-art';
+  const lines = chapters[index][1];
+  const dialogue = lines.slice(0,page+1).map(([speaker,words],i) => {
+    const row = element('article','','dialogue-line' + (i===page?' current':''));
+    row.append(image(art('customer_' + (speaker==='Mira'?0:1) + '.png'),''),
+      element('strong',speaker),element('p',words));
+    return row;
+  });
+  sheet(chapters[index][0],[illustration,...dialogue,actions([
+    control(page===lines.length-1?'Finish scene':'Continue',() => {
+      sound('tap');
+      if (page===lines.length-1) $('sheet').close();
+      else showChapter(index,page+1);
+    },{gold:true}),
+    ...(page<lines.length-1 ? [control('Skip scene',() => $('sheet').close())] : []),
+  ])]);
 }
 function showIsland() {
   const illustration = image(art((state.restored === Estate.REPAIRS.length ? 'island_restored' : 'island') + '.jpg'),'Nestoria island');
   illustration.className = 'sheet-art';
   const repair = Estate.REPAIRS[state.restored];
-  const contents = [illustration,element('p','Restoration · ' + state.restored + ' / ' + Estate.REPAIRS.length)];
+  const repairList = element('div','','repair-list');
+  Estate.REPAIRS.forEach(([name],index) => {
+    const badge = element('div',index<state.restored?'✓':'·');
+    badge.title = name;
+    badge.setAttribute('aria-label',name + (index<state.restored?' restored':' pending'));
+    if (index<state.restored) badge.prepend(image(art('repair_' + index + '.png'),''));
+    repairList.append(badge);
+  });
+  const contents = [illustration,element('p','Restoration · ' + state.restored + ' / ' + Estate.REPAIRS.length),repairList];
   if (repair) contents.push(control('Restore ' + repair[0] + ' · ' + repair[1] + ' stars',() => {
     if (!Estate.restore(state)) return;
     sound('reward'); update();
-    if (state.restored < chapters.length) showChapter(state.restored);
-    else showIsland();
+    sheet(repair[0] + ' restored',[image(art('repair_' + (state.restored-1) + '.png'),repair[0]),
+      control(state.restored < chapters.length ? 'Continue story' : 'Back to island',
+      () => state.restored < chapters.length ? showChapter(state.restored) : showIsland(),{gold:true})]);
   },{disabled:state.stars<repair[1],gold:true}));
   sheet('Island',contents);
 }
 function showStorage() {
-  const contents = state.storage.map((piece,index) => {
+  const contents = Array.from({length:16},(_,index) => {
+    const piece = state.storage[index];
+    if (!piece) return element('div','', 'storage-slot');
     const entry = control(pieceName(piece),() => { if (Estate.withdraw(state,index)) { update(); showStorage(); } },{disabled:!state.board.includes(null)});
+    entry.prepend(image(art(textureName(piece)+'.png'),''));
+    entry.classList.add('storage-slot');
     return entry;
   });
-  sheet('Storage',[element('p',state.storage.length + ' / 16 spaces'),actions(contents)]);
+  const cabinet = element('div','','storage-cabinet');
+  cabinet.append(...contents);
+  sheet('Inventory',[element('p',state.storage.length + ' / 16 spaces'),cabinet,
+    control('Generator space',() => village.generators(showStorage),{gold:true})]);
 }
 function showItem() {
   const piece = state.board[selected];
@@ -424,10 +511,26 @@ function showItem() {
   const icon = image(art(textureName(piece) + '.png'),pieceName(piece));
   icon.className = 'item-img';
   const widgets = [icon,element('p','Level ' + (piece.level+1))];
-  if (piece.kind === 'item') widgets.push(element('p','Source generator · ' + Estate.GENERATORS[piece.chain]));
+  if (piece.kind === 'item') {
+    const chain = element('ol','','item-chain');
+    Estate.CHAINS[piece.chain].forEach((name,level) => {
+      const entry = element('li',name,level === piece.level ? 'active' : '');
+      entry.prepend(image(art(textureName(Estate.item(piece.chain,level))+'.png'),''));
+      chain.append(entry);
+    });
+    widgets.push(chain,element('p','Generated by ' + Estate.GENERATORS[piece.chain]));
+  }
   if (piece.lock) widgets.push(element('p','Merge nearby to clear snow, or merge with a matching item.'));
   else if (piece.kind === 'generator') {
     widgets.push(element('p','Produces ' + Estate.CHAINS[piece.chain].slice(0,piece.level+1).join(', ')));
+    const outputs = element('ol','','item-chain');
+    Estate.CHAINS[piece.chain].slice(0,piece.level+1).forEach((name,level) => {
+      const entry = element('li',name);
+      entry.prepend(image(art(textureName(Estate.item(piece.chain,level))+'.png'),''));
+      outputs.append(entry);
+    });
+    widgets.push(outputs);
+    if (piece.level<2) widgets.push(element('p','Next level also generates ' + Estate.CHAINS[piece.chain][piece.level+1]));
     if (piece.level < 2) widgets.push(control('Upgrade · ' + 160*(piece.level+1) + ' coins',() => {
       if (Estate.itemAction(state,selected,'upgrade')) { update(); showItem(); }
     },{disabled:state.coins<160*(piece.level+1),gold:true}));
@@ -436,6 +539,9 @@ function showItem() {
       if (a === 'discard') sheet('Discard ' + pieceName(piece) + '?',[control('Discard item',() => completeItemAction(a))]);
       else completeItemAction(a);
     },{disabled:a==='store'&&state.storage.length>=16}))));
+    if (piece.level>0 && villageState.tool) widgets.push(control('Split with scissors · ' + villageState.tool,() => {
+      if (Village.splitItem(state,selected)) { sound('reward'); update(); showItem(); }
+    },{disabled:!state.board.includes(null),gold:true}));
   }
   sheet(pieceName(piece),widgets);
 }
@@ -465,8 +571,17 @@ function showPacks() {
       if (!result) return;
       sound('reward'); update();
       const results = [];
-      if (result.cards.length) results.push(element('p','Cards · ' + result.cards.map(r => r+'★').join(', ')));
-      if (result.puzzle.length) results.push(element('p','Puzzle pieces · ' + result.puzzle.map(r => r+'★').join(', ') + (result.diamond?' + Diamond':'')));
+      const reveal = element('div','','pack-reveal');
+      for (const [rarities,label] of [[result.cards,'Card'],[result.puzzle,'Puzzle piece']]) {
+        rarities.forEach((rarity,index) => {
+          const reward = element('div',label + ' · ' + rarity + '★','village-tile');
+          reward.style.setProperty('--reveal-delay',index*65 + 'ms');
+          reward.prepend(image(art('pack_art.png'),''));
+          reveal.append(reward);
+        });
+      }
+      if (reveal.childElementCount) results.push(reveal);
+      if (result.diamond) results.push(element('p','Diamond puzzle piece revealed.'));
       if (result.energy) results.push(element('p','Banked energy · +' + result.energy));
       sheet(pack + ' opened',[...results,control('Back to packs',showPacks)]);
     },{disabled:!active&&!Estate.PACK_ODDS[pack].cards,gold:true}),
@@ -499,6 +614,8 @@ $('play').addEventListener('click', () => {
   update('Tap a piece or drag two matching items together.');
 }, {once:true});
 $('menu').onclick = showMenu;
+$('energy-menu').onclick = village.energy;
+$('shop-menu').onclick = village.shop;
 $('daily').onclick = () => showGoal('Daily');
 $('festival-open').onclick = festival.open;
 $('event-energy-collect').onclick = () => {

@@ -103,6 +103,9 @@ export function move(estate, source, target, time = Date.now()) {
   for (const period of Object.keys(estate.goalCounts)) estate.goalCounts[period]++;
   const day = eventDay(estate, time);
   if (day >= 0 && day < DAYS) estate.event.counts[day] = Math.min(GOAL, estate.event.counts[day] + 1);
+  if (day >= 0 && day < DAYS && estate.event.counts.every(count => count >= GOAL)) {
+    estate.event.bank = (estate.event.bank ?? -1) + 1;
+  }
   return 'merge';
 }
 
@@ -174,6 +177,15 @@ export function claim(estate, day, premium, entitled = false) {
   return true;
 }
 
+export function claimTrailBank(estate) {
+  const event = estate.event;
+  if ((event?.bank ?? 0) < 15 || event.bankClaimed) return false;
+  event.bankClaimed = true;
+  estate.gems += 10;
+  awardPack(estate,'Diamond');
+  return true;
+}
+
 export function awardPack(estate, name) {
   estate.packs[name] = (estate.packs[name] ?? 0) + 1;
 }
@@ -224,7 +236,7 @@ export function itemAction(estate, index, action) {
     estate.storage.push(piece);
   } else if (action === 'sell') {
     estate.coins += 2 * (2 ** piece.level);
-  } else return false;
+  } else if (action !== 'discard') return false;
   estate.board[index] = null;
   return true;
 }
