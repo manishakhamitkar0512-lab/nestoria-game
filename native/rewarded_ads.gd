@@ -1,6 +1,7 @@
 extends Node
 
 signal reward_earned
+signal ad_finished
 signal status_changed(message: String)
 
 const API := "res://addons/admob/gdscript/src/api/"
@@ -62,6 +63,7 @@ func _reward_earned() -> void:
 
 func _finish() -> void:
 	showing = false
+	ad_finished.emit()
 	if rewarded_ad != null:
 		rewarded_ad.destroy()
 		rewarded_ad = null

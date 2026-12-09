@@ -6,6 +6,11 @@ const CAPACITY = COLS * ROWS
 const ENERGY_MAX = 100
 const ENERGY_INTERVAL = 120
 const STORAGE_MAX = 16
+const STORAGE_START = 6
+const GENERATOR_TAPS = 15
+const GENERATOR_COOLDOWN = 180
+const GENERATOR_BOOST_GEMS = 5
+const BUBBLE_SECONDS = 60
 const CHAINS = [
 	["Flour", "Dough", "Bread roll", "Croissant", "Berry tart", "Celebration cake"],
 	["Coffee beans", "Ground coffee", "Espresso", "Latte", "Iced mocha", "Coffee service"],
@@ -15,7 +20,7 @@ const CHAINS = [
 ]
 const GENERATORS = ["Bakery oven", "Espresso machine", "Garden kit", "Sewing machine", "Mochi"]
 const ROOMS = ["Front steps", "Pantry", "Kitchen", "Garden", "Craft room", "Guest room", "Veranda", "Lighthouse"]
-const COSTS = [75, 140, 260, 420, 640, 900, 1200, 1600]
+const COSTS = [10, 25, 45, 75, 110, 150, 210, 275]
 const GOALS = [10, 75, 300]
 const PERIOD_REWARDS = [3, 12, 35]
 const EVENT_DAYS = 5
@@ -28,6 +33,7 @@ const SAVE = "user://estate-v1.json"
 
 var state: Dictionary
 var persistent: bool
+var held_bubble := -1
 
 func _init(save_to_disk := true):
 	persistent = save_to_disk
@@ -38,6 +44,13 @@ func _init(save_to_disk := true):
 			if not recovered.is_empty():
 				state = recovered
 				break
+	if not state.has("snow_stars"):
+		var spent := 0
+		for index in range(int(state.restored)):
+			spent += COSTS[index]
+		state.snow_stars = maxi(0, int(state.delivered) * 10 - spent)
+	if not state.has("storage_slots"):
+		state.storage_slots = STORAGE_MAX
 	tick(now())
 
 static func read_save(path: String) -> Dictionary:
@@ -48,6 +61,8 @@ static func read_save(path: String) -> Dictionary:
 		return {}
 	var defaults := fresh()
 	for key in defaults:
+		if key in ["snow_stars", "storage_slots"] and not decoded.has(key):
+			continue
 		if not decoded.has(key):
 			return {}
 		var value = decoded[key]
@@ -60,6 +75,10 @@ static func read_save(path: String) -> Dictionary:
 			return {}
 	if decoded.board.size() != CAPACITY or decoded.storage.size() > STORAGE_MAX:
 		return {}
+	if decoded.get("snow_stars", 0) < 0 or int(decoded.get("storage_slots", STORAGE_MAX)) not in [6, 8, 10, 12, 14, 16]:
+		return {}
+	if decoded.storage.size() > decoded.get("storage_slots", STORAGE_MAX):
+		return {}
 	if decoded.periods.size() != GOALS.size() or decoded.order_ids.size() != 3:
 		return {}
 	if decoded.energy < 0 or decoded.energy > ENERGY_MAX or decoded.coins < 0 or decoded.gems < 0:
@@ -70,7 +89,7 @@ static func read_save(path: String) -> Dictionary:
 		for piece in decoded[container]:
 			if piece == null and container == "board":
 				continue
-			if not piece is Dictionary or piece.get("kind") not in ["item", "generator"]:
+			if not piece is Dictionary or piece.get("kind") not in ["item", "generator", "bubble"]:
 				return {}
 			for key in ["chain", "level", "lock"]:
 				var value = piece.get(key)
@@ -82,8 +101,21 @@ static func read_save(path: String) -> Dictionary:
 			if piece.kind == "generator":
 				if piece.level > 2 or piece.lock != 0 or container == "storage":
 					return {}
+				for key in ["charges", "ready_at"]:
+					var value = piece.get(key, 0)
+					if not (value is int or value is float) or value < 0 or value != floor(value):
+						return {}
+					if piece.has(key):
+						piece[key] = int(value)
+				if piece.get("charges", 0) > GENERATOR_TAPS:
+					return {}
 			elif piece.level >= CHAINS[piece.chain].size():
 				return {}
+			elif piece.kind == "bubble":
+				var expires = piece.get("expires")
+				if container != "board" or piece.lock != 0 or not (expires is int or expires is float) or expires <= 0 or expires != floor(expires):
+					return {}
+				piece.expires = int(expires)
 	for period in decoded.periods:
 		if not period is Dictionary or not period.get("claimed") is bool:
 			return {}
@@ -126,7 +158,12 @@ static func fresh() -> Dictionary:
 	board[30].lock = 1
 	board[35] = item(2)
 	board[35].lock = 1
-	return {"version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
+	var perimeter := [0, 6, 7, 13, 14, 20, 28, 34, 42, 48, 56, 58, 60, 62]
+	for i in range(perimeter.size()):
+		var frozen := item(i % CHAINS.size(), i % 3)
+		frozen.lock = 1
+		board[perimeter[i]] = frozen
+	return {"snow_stars": 0, "storage_slots": STORAGE_START, "version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
 		"coins": 25, "gems": 10, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
 		"tutorial": 0, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
 		"sound": true, "order_ids": [0, 1, 2], "next_order": 3}
@@ -149,6 +186,11 @@ func save() -> void:
 
 func tick(time: int) -> bool:
 	var changed := false
+	for index in range(CAPACITY):
+		var piece = state.board[index]
+		if piece != null and piece.kind == "bubble" and index != held_bubble and int(piece.expires) <= time:
+			state.board[index] = null
+			changed = true
 	if state.energy < ENERGY_MAX:
 		var gained := maxi(0, time - int(state.energy_clock)) / ENERGY_INTERVAL
 		if gained > 0:
@@ -166,21 +208,44 @@ func tick(time: int) -> bool:
 		save()
 	return changed
 
+func generator_wait(piece: Dictionary, time: int) -> int:
+	return maxi(0, int(piece.get("ready_at", 0)) - time)
+
+func generator_charges(piece: Dictionary, time: int) -> int:
+	var ready_at: int = piece.get("ready_at", 0)
+	if ready_at > 0:
+		return GENERATOR_TAPS if time >= ready_at else 0
+	return GENERATOR_TAPS - int(piece.get("charges", 0))
+
 func spawn(index: int, time: int) -> bool:
 	if not valid(index):
 		return false
 	var source = state.board[index]
-	if source == null or source.kind != "generator":
+	if source == null or source.kind != "generator" or generator_wait(source, time) > 0:
 		return false
 	tick(time)
 	var free := empty_near(index)
-	var cost := 1 + int(source.level)
-	if free == -1 or state.energy < cost:
+	if free == -1 or state.energy < 1:
 		return false
 	if state.energy == ENERGY_MAX:
 		state.energy_clock = time
-	state.energy -= cost
+	state.energy -= 1
+	source.charges = GENERATOR_TAPS - generator_charges(source, time) + 1
+	source.ready_at = time + GENERATOR_COOLDOWN if source.charges == GENERATOR_TAPS else 0
 	state.board[free] = item(source.chain, randi_range(0, int(source.level)))
+	save()
+	return true
+
+func boost_generator(index: int, time: int, rewarded := false) -> bool:
+	if not valid(index) or (not rewarded and state.gems < GENERATOR_BOOST_GEMS):
+		return false
+	var source = state.board[index]
+	if source == null or source.kind != "generator" or generator_wait(source, time) == 0:
+		return false
+	if not rewarded:
+		state.gems -= GENERATOR_BOOST_GEMS
+	source.charges = 0
+	source.ready_at = 0
 	save()
 	return true
 
@@ -201,39 +266,98 @@ func valid(index: int) -> bool:
 func move(from: int, to: int) -> String:
 	if not valid(from) or not valid(to) or from == to:
 		return ""
+	var time := now()
+	tick(time)
 	var source = state.board[from]
 	var target = state.board[to]
-	if source == null or source.lock != 0:
+	if source == null or source.lock != 0 or source.kind == "bubble":
 		return ""
-	var action := "move"
-	if target != null:
-		if source.kind != "item" or target.kind != "item" or target.lock == 1:
-			return ""
-		if source.chain != target.chain or source.level != target.level or source.level >= CHAINS[source.chain].size() - 1:
-			return ""
-		state.board[to] = item(source.chain, int(source.level) + 1)
-		state.merges += 1
-		record_event_merge(now())
-		state.tutorial = maxi(state.tutorial, 1)
-		tick(now())
-		for period in state.periods:
-			period.count += 1
-		for neighbor in [to - COLS, to + COLS, to - 1 if to % COLS else -1, to + 1 if to % COLS < COLS - 1 else -1]:
-			if valid(neighbor) and state.board[neighbor] != null and state.board[neighbor].lock == 1:
-				state.board[neighbor].lock = 0
-		action = "merge"
-	else:
+	if target == null:
 		state.board[to] = source
+		state.board[from] = null
+		save()
+		return "move"
+	if source.kind != "item" or target.kind != "item":
+		return ""
+	var matching: bool = source.chain == target.chain and source.level == target.level
+	if not matching or source.level >= CHAINS[source.chain].size() - 1:
+		if matching or target.lock != 0:
+			return ""
+		state.board[from] = target
+		state.board[to] = source
+		save()
+		return "swap"
+	state.board[to] = item(source.chain, int(source.level) + 1)
 	state.board[from] = null
+	state.merges += 1
+	record_event_merge(time)
+	state.tutorial = maxi(state.tutorial, 1)
+	for period in state.periods:
+		period.count += 1
+	for neighbor in [to - COLS, to + COLS, to - 1 if to % COLS else -1, to + 1 if to % COLS < COLS - 1 else -1]:
+		if valid(neighbor) and state.board[neighbor] != null and state.board[neighbor].lock == 1:
+			state.board[neighbor].lock = 0
+	if state.board[to].level >= 3 and randf() < 0.2:
+		spawn_bubble(to, time)
 	save()
-	return action
+	return "merge"
+
+func spawn_bubble(index: int, time: int) -> bool:
+	var free := empty_near(index)
+	if free < 0:
+		return false
+	var merged: Dictionary = state.board[index]
+	var bubble := item(merged.chain, merged.level)
+	bubble.kind = "bubble"
+	bubble.expires = time + BUBBLE_SECONDS
+	state.board[free] = bubble
+	return true
+
+func bubble_cost(piece: Dictionary) -> int:
+	return 8 * (int(piece.level) + 1)
+
+func hold_bubble_for_ad(index: int, time: int) -> bool:
+	if held_bubble >= 0 or not valid(index):
+		return false
+	var piece = state.board[index]
+	if piece == null or piece.kind != "bubble" or int(piece.expires) <= time:
+		return false
+	held_bubble = index
+	return true
+
+func release_held_bubble() -> void:
+	held_bubble = -1
+	tick(now())
+
+func claim_bubble(index: int, time: int, rewarded := false) -> bool:
+	if not valid(index) or (rewarded and held_bubble != index):
+		return false
+	var piece = state.board[index]
+	if piece == null or piece.kind != "bubble" or (not rewarded and int(piece.expires) <= time):
+		return false
+	if not rewarded:
+		var cost: int = bubble_cost(piece)
+		if state.coins < cost:
+			return false
+		state.coins -= cost
+	held_bubble = -1
+	state.board[index] = item(piece.chain, piece.level)
+	save()
+	return true
 
 func order(slot: int) -> Dictionary:
 	var id := int(state.order_ids[slot])
 	var chain := id % CHAINS.size()
 	var level := mini(CHAINS[chain].size() - 1, 1 + id / 9)
 	var quantity := mini(3, 1 + id / 45)
-	return {"chain": chain, "level": level, "quantity": quantity, "coins": (18 + 12 * (1 << level)) * quantity}
+	var requirements := [{"chain": chain, "level": level, "quantity": quantity}]
+	var coins := (18 + 12 * (1 << level)) * quantity
+	var stars := 10 + (level - 1) * 5 + (quantity - 1) * 7
+	if id >= 12 and id % 3 == 0:
+		requirements.append({"chain": (chain + 1) % CHAINS.size(), "level": maxi(0, level - 2), "quantity": 1})
+		stars += 5
+		coins += 15
+	return {"chain": chain, "level": level, "quantity": quantity, "required": requirements, "coins": coins, "stars": stars}
 
 func order_matches(request: Dictionary) -> Array[int]:
 	var matches: Array[int] = []
@@ -245,12 +369,16 @@ func order_matches(request: Dictionary) -> Array[int]:
 
 func deliver(slot: int) -> bool:
 	var request := order(slot)
-	var matches := order_matches(request)
-	if matches.size() < request.quantity:
-		return false
-	for index in range(request.quantity):
-		state.board[matches[index]] = null
+	var removal: Array[int] = []
+	for requirement in request.required:
+		var matches := order_matches(requirement)
+		if matches.size() < requirement.quantity:
+			return false
+		removal.append_array(matches.slice(0, requirement.quantity))
+	for index in removal:
+		state.board[index] = null
 	state.coins += request.coins
+	state.snow_stars += request.stars
 	state.delivered += 1
 	state.tutorial = maxi(state.tutorial, 2)
 	state.order_ids[slot] = state.next_order
@@ -272,7 +400,7 @@ func manage(index: int, action: String) -> bool:
 		piece.level += 1
 	elif piece.kind == "item" and action in ["store", "sell", "discard"]:
 		if action == "store":
-			if state.storage.size() >= STORAGE_MAX:
+			if state.storage.size() >= state.storage_slots:
 				return false
 			state.storage.append(piece)
 		if action == "sell":
@@ -291,12 +419,32 @@ func withdraw(index: int) -> bool:
 	save()
 	return true
 
+func storage_upgrade_cost() -> int:
+	return 60 + (int(state.storage_slots) - STORAGE_START) * 20
+
+func expand_storage() -> bool:
+	var cost := storage_upgrade_cost()
+	if state.storage_slots >= STORAGE_MAX or state.coins < cost:
+		return false
+	state.coins -= cost
+	state.storage_slots += 2
+	save()
+	return true
+
 func restore() -> bool:
 	var index := int(state.restored)
-	if index >= COSTS.size() or state.coins < COSTS[index]:
+	if index >= COSTS.size() or state.snow_stars < COSTS[index]:
 		return false
-	state.coins -= COSTS[index]
+	state.snow_stars -= COSTS[index]
 	state.restored += 1
+	if index == 1:
+		state.energy = ENERGY_MAX
+		state.energy_clock = now()
+	elif index == 2:
+		for piece in state.board:
+			if piece != null and piece.kind == "generator" and piece.chain == 2:
+				piece.level = maxi(1, int(piece.level))
+				break
 	save()
 	return true
 

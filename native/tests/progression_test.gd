@@ -7,9 +7,16 @@ var simulated_time := Estate.now()
 func produce(chain: int, level: int) -> int:
 	if level == 0:
 		var generator := chain + 1
-		var slot := estate.empty_near(generator)
-		assert(slot >= 0 and estate.spawn(generator, simulated_time))
-		return slot
+		while true:
+			var cooldown: int = estate.generator_wait(estate.state.board[generator], simulated_time)
+			simulated_time += maxi(cooldown, Estate.ENERGY_INTERVAL if estate.state.energy == 0 else 0)
+			estate.tick(simulated_time)
+			var slot := estate.empty_near(generator)
+			assert(slot >= 0 and estate.spawn(generator, simulated_time))
+			if estate.state.board[slot].level == 0:
+				return slot
+			assert(estate.manage(slot, "sell"))
+
 	var first := produce(chain, level - 1)
 	var second := produce(chain, level - 1)
 	assert(estate.move(first, second) == "merge")
@@ -20,13 +27,14 @@ func _initialize() -> void:
 	var time := Estate.now()
 	var levels: Dictionary = {}
 	for number in range(120):
-		simulated_time = time + (number + 1) * Estate.ENERGY_MAX * Estate.ENERGY_INTERVAL
+		simulated_time = maxi(simulated_time, time + (number + 1) * Estate.ENERGY_MAX * Estate.ENERGY_INTERVAL)
 		estate.tick(simulated_time)
 		var slot := number % 3
 		var request := estate.order(slot)
 		levels[request.level] = true
-		while estate.order_matches(request).size() < request.quantity:
-			produce(request.chain, request.level)
+		for requirement in request.required:
+			while estate.order_matches(requirement).size() < requirement.quantity:
+				produce(requirement.chain, requirement.level)
 		assert(estate.deliver(slot))
 		while estate.restore():
 			pass

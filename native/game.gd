@@ -53,6 +53,7 @@ var camera_focus := Vector2(.5, .5)
 var second := -1
 var store := Store.new()
 var ads := RewardedAds.new()
+var ad_reward_action := Callable()
 var order_receipts: Dictionary = {}
 var last_bonus_prompt := 0
 var music: AudioStreamPlayer
@@ -66,6 +67,7 @@ func _ready() -> void:
 	store.store_message.connect(notify_player)
 	add_child(store)
 	ads.reward_earned.connect(accept_ad_reward)
+	ads.ad_finished.connect(finish_blueprint_ad)
 	ads.status_changed.connect(notify_player)
 	add_child(ads)
 	for path in ["island", "island_restored", "story0", "story1", "story2"]:
@@ -191,11 +193,19 @@ func asset(piece: Dictionary) -> String:
 
 func piece_art(piece: Dictionary, rect: Rect2, scale_factor := 1.0) -> void:
 	var side := minf(rect.size.x, rect.size.y) * scale_factor
-	picture(asset(piece), Rect2(rect.get_center() - Vector2.ONE * side / 2, Vector2.ONE * side))
-	if piece.lock == 2:
+	var square := Rect2(rect.get_center() - Vector2.ONE * side / 2, Vector2.ONE * side)
+	picture(asset(piece), square)
+	if piece.lock == 1:
+		var glimpse := square.grow(-side * .26)
+		picture("sprite_%d_%d" % [piece.chain, piece.level], glimpse, Color(.76, .9, 1.0, .9))
+	elif piece.lock == 2:
 		picture("sprite_5_1", Rect2(rect.get_center(), Vector2.ONE * side * .45))
 	if piece.kind == "generator" and piece.level > 0:
 		caption("+%d" % piece.level, rect.end - Vector2(18, 5), 10, GOLD)
+	if piece.kind == "bubble":
+		draw_circle(rect.get_center(), side * .46, Color(.52, .84, 1.0, .22), true, -1, true)
+		draw_arc(rect.get_center(), side * .46, 0, TAU, 40, Color("#b9eaff"), 2.0, true)
+		draw_arc(rect.get_center(), side * .38, 3.65, 4.7, 16, Color(.93, .98, 1, .8), 2.0, true)
 
 func _draw() -> void:
 	actions.clear()
@@ -222,33 +232,58 @@ func _draw() -> void:
 func draw_header() -> void:
 	style(Rect2(8, 8, 404, 44), INK, Color("#527b80"))
 	caption("NESTORIA", Vector2(19, 36), 20, GOLD)
-	var amounts := [estate.state.energy, estate.state.coins, estate.state.gems]
+	var amounts := [estate.state.energy, estate.state.snow_stars, estate.state.coins, estate.state.gems]
 	for index in range(amounts.size()):
-		var x := float(170 + index * 78)
-		picture("sprite_5_%d" % [[4, 2, 3][index]], Rect2(x, 17, 23, 23))
-		caption(str(int(amounts[index])), Vector2(x + 25, 36), 16)
+		var x := float(142 + index * 68)
+		if index == 1:
+			draw_snow_star(Vector2(x + 10, 29))
+		else:
+			picture("sprite_5_%d" % [[4, 0, 2, 3][index]], Rect2(x, 19, 20, 20))
+		caption(str(int(amounts[index])), Vector2(x + 22, 35), 13)
 	for slot in range(3):
 		var receipt: Dictionary = order_receipts.get(slot, {})
 		var completed := not receipt.is_empty()
 		var request: Dictionary = receipt.request if completed else estate.order(slot)
-		var have: int = request.quantity if completed else estate.order_matches(request).size()
+		var wanted := 0
+		var have := 0
+		for requirement in request.required:
+			wanted += int(requirement.quantity)
+			have += int(requirement.quantity) if completed else mini(int(requirement.quantity), estate.order_matches(requirement).size())
 		var order_id: int = receipt.id if completed else int(estate.state.order_ids[slot])
 		var rect := Rect2(8 + 136 * slot, 60, 132, 70)
 		style(rect, Color("#203f4b"), Color("#8ae3bf") if completed else Color("#5b8385"))
 		picture("customer_%d" % (order_id % CUSTOMER_COUNT), Rect2(rect.position + Vector2(5, 8), Vector2(54, 54)))
-		piece_art(Estate.item(request.chain, request.level), Rect2(rect.position + Vector2(68, 2), Vector2(38, 38)))
+		if request.required.size() == 1:
+			piece_art(Estate.item(request.chain, request.level), Rect2(rect.position + Vector2(68, 2), Vector2(38, 38)))
+		else:
+			for index in range(request.required.size()):
+				var requirement: Dictionary = request.required[index]
+				var origin := rect.position + Vector2(61 + 30 * index, 1)
+				piece_art(Estate.item(requirement.chain, requirement.level), Rect2(origin, Vector2(30, 30)))
+				caption(str(requirement.quantity), origin + Vector2(22, 36), 10, PAPER)
 		var order_button := Rect2(rect.position + Vector2(64, 40), Vector2(63, 25))
 		if completed:
 			style(order_button, Color("#1c6551"), MINT, 10, 0)
 			draw_order_check(order_button.get_center(), true)
-		elif have >= request.quantity:
-			button(str(request.coins), order_button, fulfill.bind(slot), true, true)
-			draw_order_check(rect.position + Vector2(114, 19), true)
+		elif have >= wanted:
+			button("+%d" % request.stars, order_button, fulfill.bind(slot), true, true)
+			draw_snow_star(order_button.position + Vector2(10, 12), 6.0)
+			var check_at := rect.position + Vector2(114, 19) if request.required.size() == 1 else order_button.end - Vector2(10, 12)
+			draw_order_check(check_at, true)
 		else:
-			button("%d/%d" % [have, request.quantity], order_button, fulfill.bind(slot), false)
+			button("%d/%d" % [have, wanted], order_button, fulfill.bind(slot), false)
 	var daily: Dictionary = estate.state.periods[0]
 	button("Daily challenge   %d / %d" % [mini(daily.count, Estate.GOALS[0]), Estate.GOALS[0]],
 		Rect2(8, 138, 404, 33), open_panel.bind("Daily challenge"), true, daily.count >= Estate.GOALS[0] and not daily.claimed)
+
+func draw_snow_star(center: Vector2, radius := 10.0) -> void:
+	var outline := PackedVector2Array()
+	for point in range(10):
+		var length := radius if point % 2 == 0 else radius * .47
+		outline.append(center + Vector2.from_angle(-PI / 2 + point * TAU / 10) * length)
+	draw_colored_polygon(outline, Color("#bce9ff"))
+	outline.append(outline[0])
+	draw_polyline(outline, Color("#eafaff"), 1.4, true)
 
 func draw_order_check(center: Vector2, filled: bool) -> void:
 	if filled:
@@ -285,8 +320,10 @@ func draw_footer(height: float) -> void:
 		if selected >= 0 and estate.state.board[selected] != null:
 			var piece: Dictionary = estate.state.board[selected]
 			detail = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
+			if piece.kind == "bubble":
+				detail = "Tap the bubble to open its bonus."
 			if piece.lock == 1:
-				detail = "Merge beside the snow to uncover this tile."
+				detail = "Merge onto matching frost or merge beside it."
 			elif piece.lock == 2:
 				detail += " · Drag a matching item onto the cobweb."
 		elif estate.state.tutorial == 0:
@@ -351,11 +388,16 @@ func draw_overlay(height: float) -> void:
 		"Island":
 			draw_island(y)
 		"Storage":
-			caption("%d / %d spaces · Tap an item to return it" % [estate.state.storage.size(), Estate.STORAGE_MAX], Vector2(34, y + 22), 14)
+			caption("%d / %d spaces · Tap an item to return it" % [estate.state.storage.size(), estate.state.storage_slots], Vector2(34, y + 22), 14)
 			for index in range(estate.state.storage.size()):
 				var rect := Rect2(33 + index % 4 * 89, y + 39 + index / 4 * 87, 82, 80)
 				button("", rect, retrieve.bind(index), estate.empty_near(31) != -1)
 				piece_art(estate.state.storage[index], rect)
+			if estate.state.storage_slots < Estate.STORAGE_MAX:
+				var cost: int = estate.storage_upgrade_cost()
+				button("Add 2 slots · %d coins" % cost, Rect2(34, y + 419, 352, 48), expand_storage, estate.state.coins >= cost, true)
+		"Bonus bubble":
+			draw_bubble(y)
 		"Item":
 			draw_item(y)
 		"Discard item":
@@ -364,7 +406,10 @@ func draw_overlay(height: float) -> void:
 			button("Keep", Rect2(218, y + 48, 167, 46), open_panel.bind("Item"), true, true)
 		"Energy":
 			caption("Energy   %d / %d" % [estate.state.energy, Estate.ENERGY_MAX], Vector2(34, y + 30), 18)
-			caption("Recovers one point every two minutes.", Vector2(34, y + 58), 15)
+			var elapsed := maxi(0, Estate.now() - int(estate.state.energy_clock))
+			var next := maxi(0, Estate.ENERGY_INTERVAL - elapsed)
+			var info := "Energy full" if estate.state.energy == Estate.ENERGY_MAX else "Next energy in %d:%02d" % [next / 60, next % 60]
+			caption(info, Vector2(34, y + 58), 15)
 			button("Refill for 10 gems", Rect2(34, y + 82, 352, 46), energy_reward, estate.state.gems >= 10 and estate.state.energy < Estate.ENERGY_MAX, true)
 		"Shop":
 			picture("sprite_5_5", Rect2(144, y, 132, 132))
@@ -508,8 +553,55 @@ func draw_island(y: float) -> void:
 			picture("sprite_5_5", Rect2(map.position + spot * scale_factor, Vector2(20, 20)), Color(1, 1, 1, light))
 	caption("Restored   %d / %d" % [phase, Estate.ROOMS.size()], Vector2(34, y + 449), 17)
 	if phase < Estate.ROOMS.size():
-		button("Restore %s   ·   %d coins" % [Estate.ROOMS[phase], Estate.COSTS[phase]],
-			Rect2(34, y + 469, 352, 48), repair, estate.state.coins >= Estate.COSTS[phase] and pending_repair_scene < 0, true)
+		button("Restore %s · %d Snow Stars" % [Estate.ROOMS[phase], Estate.COSTS[phase]],
+			Rect2(34, y + 469, 352, 48), repair, estate.state.snow_stars >= Estate.COSTS[phase] and pending_repair_scene < 0, true)
+
+func draw_bubble(y: float) -> void:
+	if selected < 0 or estate.state.board[selected] == null:
+		caption("This bubble has expired.", Vector2(34, y + 34), 17)
+		return
+	var piece: Dictionary = estate.state.board[selected]
+	if piece.kind != "bubble":
+		return
+	piece_art(piece, Rect2(147, y, 126, 126))
+	caption(Estate.CHAINS[piece.chain][piece.level], Vector2(34, y + 152), 20)
+	var remaining := maxi(0, int(piece.expires) - Estate.now())
+	caption("%ds remaining" % remaining, Vector2(34, y + 183), 16)
+	var cost: int = estate.bubble_cost(piece)
+	button("Open bubble · %d coins" % cost, Rect2(34, y + 207, 352, 48), claim_bubble.bind(selected, false), remaining > 0 and estate.state.coins >= cost, true)
+	if ads.is_available():
+		button("Watch ad to open", Rect2(34, y + 264, 352, 48), watch_bubble_ad.bind(selected), remaining > 0)
+
+func claim_bubble(index: int, rewarded: bool) -> void:
+	if estate.claim_bubble(index, Estate.now(), rewarded):
+		play_sound("reward")
+		open_panel("")
+
+func expand_storage() -> void:
+	if estate.expand_storage():
+		play_sound("reward")
+
+func boost_generator() -> void:
+	recharge_generator(selected, false)
+
+func recharge_generator(index: int, rewarded: bool) -> void:
+	if estate.boost_generator(index, Estate.now(), rewarded):
+		play_sound("reward")
+
+func watch_bubble_ad(index: int) -> void:
+	if ads.is_available() and estate.hold_bubble_for_ad(index, Estate.now()):
+		ad_reward_action = claim_bubble.bind(index, true)
+		ads.watch()
+
+func watch_recharge_ad(index: int) -> void:
+	if ads.is_available():
+		ad_reward_action = recharge_generator.bind(index, true)
+		ads.watch()
+
+func finish_blueprint_ad() -> void:
+	ad_reward_action = Callable()
+	if estate.held_bubble >= 0:
+		estate.release_held_bubble()
 
 func draw_item(y: float) -> void:
 	if selected < 0 or estate.state.board[selected] == null:
@@ -518,16 +610,29 @@ func draw_item(y: float) -> void:
 	piece_art(piece, Rect2(151, y, 118, 118))
 	var name: String = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
 	caption(name, Vector2(34, y + 148), 20)
+	if piece.kind == "bubble":
+		draw_bubble(y)
+		return
 	if piece.kind == "generator":
-		caption("Tier %d  ·  %d energy per use" % [piece.level + 1, piece.level + 1], Vector2(34, y + 179), 15)
+		var time := Estate.now()
+		var waiting: int = estate.generator_wait(piece, time)
+		caption("Tier %d  ·  1 energy per use" % (piece.level + 1), Vector2(34, y + 179), 15)
 		var outputs: Array = Estate.CHAINS[piece.chain].slice(0, int(piece.level) + 1)
 		var supplies := TextParagraph.new()
 		supplies.width = 352
 		supplies.add_string("Produces %s" % ", ".join(outputs), ThemeDB.fallback_font, 14)
 		supplies.draw(get_canvas_item(), Vector2(34, y + 199), PAPER)
+		var charge := "%d/%d taps ready" % [estate.generator_charges(piece, time), Estate.GENERATOR_TAPS]
+		if waiting > 0:
+			charge = "Recharging · %d:%02d" % [waiting / 60, waiting % 60]
+		caption(charge, Vector2(34, y + 261), 15)
+		if waiting > 0:
+			button("Recharge now · %d gems" % Estate.GENERATOR_BOOST_GEMS, Rect2(34, y + 278, 352, 46), boost_generator, estate.state.gems >= Estate.GENERATOR_BOOST_GEMS, true)
+			if ads.is_available():
+				button("Watch ad to recharge", Rect2(34, y + 389, 352, 46), watch_recharge_ad.bind(selected))
 		if piece.level < 2:
 			var cost := 160 * (int(piece.level) + 1)
-			button("Upgrade for %d coins" % cost, Rect2(34, y + 250, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
+			button("Upgrade for %d coins" % cost, Rect2(34, y + 336, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
 		return
 	caption("Level %d" % (int(piece.level) + 1), Vector2(34, y + 179), 15)
 	piece_art({"kind": "generator", "chain": piece.chain, "level": 0, "lock": 0}, Rect2(34, y + 190, 46, 46))
@@ -543,7 +648,7 @@ func draw_item(y: float) -> void:
 			lock_help = "Drag a matching item onto the cobweb."
 		caption(lock_help, Vector2(34, y + 290), 14)
 		return
-	button("Store", Rect2(34, y + 280, 352, 46), manage.bind("store"), estate.state.storage.size() < Estate.STORAGE_MAX, true)
+	button("Store", Rect2(34, y + 280, 352, 46), manage.bind("store"), estate.state.storage.size() < estate.state.storage_slots, true)
 	button("Sell for %d coins" % (2 * (1 << int(piece.level))), Rect2(34, y + 335, 352, 46), manage.bind("sell"))
 	button("Discard", Rect2(34, y + 390, 352, 46), open_panel.bind("Discard item"))
 
@@ -597,7 +702,7 @@ func move_pointer(position_on_screen: Vector2) -> void:
 	pointer = (position_on_screen - offset) / layout_scale
 	if pressed >= 0 and pointer.distance_to(held_at) > 7:
 		var piece = estate.state.board[pressed]
-		dragging = piece != null and piece.lock == 0
+		dragging = piece != null and piece.lock == 0 and piece.kind != "bubble"
 
 func cancel_pointer() -> void:
 	pressed = -1
@@ -624,8 +729,12 @@ func release() -> void:
 	if source >= 0 and source == cell_at(pointer) and panel == "":
 		selected = source
 		var piece = estate.state.board[source]
-		if piece != null and piece.kind == "generator":
-			if estate.spawn(source, Estate.now()):
+		if piece != null and piece.kind == "bubble":
+			open_panel("Bonus bubble")
+		elif piece != null and piece.kind == "generator":
+			if estate.generator_wait(piece, Estate.now()) > 0:
+				open_panel("Item")
+			elif estate.spawn(source, Estate.now()):
 				play_sound("tap")
 			else:
 				notify_player("Make space on the board or wait for energy.")
@@ -678,7 +787,7 @@ func fulfill(slot: int) -> void:
 	if estate.deliver(slot):
 		order_receipts[slot] = {"request": request, "id": id, "until": clock + 1.45}
 		play_sound("reward")
-		notify_player("Order delivered. Coins added.")
+		notify_player("+%d Snow Stars  ·  +%d coins" % [request.stars, request.coins])
 		var milestone: int = estate.next_ad_reward_order()
 		if estate.can_offer_ad_reward() and ads.is_available() and last_bonus_prompt != milestone:
 			last_bonus_prompt = milestone
@@ -690,6 +799,11 @@ func prompt_ad_reward() -> void:
 		open_panel("Bonus reward")
 
 func accept_ad_reward() -> void:
+	if ad_reward_action.is_valid():
+		var action := ad_reward_action
+		ad_reward_action = Callable()
+		action.call()
+		return
 	if estate.grant_ad_reward():
 		play_sound("reward")
 		open_panel("")
