@@ -318,3 +318,18 @@ div.village-tile { background: #d7e6d5; border: 1px solid #a2c5bd; border-radius
 .village-hub-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .44rem; }
 .village-hub-grid button { display: grid; gap: .35rem; align-content: center; justify-items: center; min-width: 0; min-height: 93px; padding: .32rem; font-size: .78rem; line-height: 1.15; }
 .village-hub-grid img { width: 50px; height: 50px; border-radius: .35rem; object-fit: contain; }
+
+/* Sanctuary portrait preview: keep the board dominant and move secondary shortcuts into the menu. */
+.game { background: radial-gradient(ellipse at 50% 0,#6883a9,#3b5278 65%); }
+.dashboard { display:flex; flex-direction:column; min-height:100dvh; gap:.3rem; }
+.dashboard .village-shortcuts { display:none; }
+.dashboard .orders { min-height:96px; padding:.3rem; }
+.dashboard .order { flex:1; grid-template-columns:minmax(30px,.8fr) minmax(0,1fr); }
+.dashboard .order .portrait { grid-row:span 3; max-width:72px; }
+.order-rewards { display:flex; align-items:center; justify-content:center; gap:2px; font-size:.65rem; white-space:nowrap; }
+.order-rewards img { width:15px; height:15px; object-fit:contain; }
+.dashboard .board-area { max-width:min(100%, calc((100dvh - 285px) * 7 / 9)); }
+.dashboard .readout { background:#ffe0b8; color:#62432f; border-radius:.6rem; padding:.35rem; margin:0; min-height:0; }
+.dashboard .shortcuts { margin:0; }
+.dashboard .dock { margin-top:auto; }
+@media(max-height:650px) { .dashboard .board-area { max-width:100%; } }
