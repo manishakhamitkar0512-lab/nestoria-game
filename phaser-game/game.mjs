@@ -119,7 +119,9 @@ function renderOrders() {
       needs.append(ingredient);
       if (need.quantity > 1) needs.append(document.createTextNode('×' + need.quantity));
     }
-    const serve = control(completed ? 'Served ✓' : available ? 'Serve' : '+' + request.coins + ' coins', () => {
+    const rewards = element('div','','order-rewards');
+    rewards.append(image(art('sprite_5_2.png'),'Coins'),document.createTextNode('+'+request.coins),image(art('sprite_5_6.png'),'Restoration stars'),document.createTextNode('+'+request.stars));
+    const serve = control(completed ? 'Served ✓' : available ? 'Serve' : 'Collect items', () => {
       const order = Estate.serve(state, slot);
       if (!order) return;
       Village.recordOrder(state,order);
@@ -130,7 +132,7 @@ function renderOrders() {
       update('Order served · +' + order.coins + ' coins · +' + order.stars + ' Snow Stars');
       setTimeout(renderOrders, 1430);
     }, {disabled:!available});
-    card.append(portrait, needs, serve);
+    card.append(portrait, needs, rewards, serve);
     cards.push(card);
   }
   $('orders').replaceChildren(...cards);
@@ -209,6 +211,7 @@ class MergeBoard extends Phaser.Scene {
     this.items = state.board.map(() => ({
       object:this.add.image(0,0,'sprite_0_0').setDepth(1),
       web:this.add.image(0,0,'sprite_5_1').setDepth(2),
+      marker:this.add.text(0,0,'',{fontFamily:'Arial',fontSize:'22px',fontStyle:'bold',color:'#ffffff',stroke:'#23476d',strokeThickness:4}).setOrigin(1,0).setDepth(3),
     }));
     this.dragged = this.add.image(0,0,'sprite_0_0').setDepth(3).setVisible(false);
     this.source = -1;
@@ -252,11 +255,14 @@ class MergeBoard extends Phaser.Scene {
     state.board.forEach((piece, index) => {
       const column = index % COLS, row = Math.floor(index / COLS), x = column * SIZE, y = row * SIZE;
       const highlighted = selected === index || active.includes(index);
-      this.tiles.fillStyle(highlighted ? 0x91cdca : (row + column) % 2 ? 0x78a1af : 0x8bb3bd);
+      this.tiles.fillStyle(highlighted ? 0x91cdca : (row + column) % 2 ? 0x7a8db8 : 0x8b9ec9);
       this.tiles.fillRoundedRect(x+1,y+1,SIZE-2,SIZE-2,7);
       this.tiles.lineStyle(1,0xe7ffef,.45).strokeRoundedRect(x+2,y+2,SIZE-4,SIZE-4,6);
       if (highlighted) this.tiles.lineStyle(3,0xffebaf,1).strokeRoundedRect(x+3,y+3,SIZE-6,SIZE-6,6);
-      const {object,web} = this.items[index];
+      const {object,web,marker} = this.items[index];
+      const needed = piece?.kind === 'item' && !piece.lock && state.orders.slice(0,state.delivered ? state.orders.length : 1).some((_,slot) => Estate.order(state,slot).items.some(need => need.chain === piece.chain && need.level === piece.level));
+      const ready = piece?.kind === 'generator' && !piece.lock && piece.ready <= Date.now();
+      marker.setPosition(x+SIZE-4,y+3).setText(ready?'ϟ':needed?'✓':'').setColor(ready?'#69d9ff':'#aaff65').setVisible(Boolean(ready||needed));
       object.setVisible(Boolean(piece) && !(this.dragged.visible && this.source === index));
       web.setVisible(piece?.lock === 2);
       if (piece) object.setTexture(piece.lock === 1 ? 'frost_parcel' : textureName(piece)).setPosition(x+36,y+36).setDisplaySize(67,67);
@@ -665,7 +671,10 @@ if (new URLSearchParams(window.location.search).get('view') === 'village') {
   showVillageHub();
 }
 window.setInterval(() => {
-  if ($('title-screen').hidden && Estate.tick(state, Date.now())) { save(); renderHud(); }
+  if ($('title-screen').hidden) {
+    if (Estate.tick(state, Date.now())) { save(); renderHud(); }
+    if (scene && !scene.dragged.visible) scene.paint();
+  }
   festival.sync();
   if (!$('reward-trail').hidden) {
     if (Estate.eventDay(state) !== renderedDay) renderTrail();
