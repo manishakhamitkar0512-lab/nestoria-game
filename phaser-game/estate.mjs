@@ -131,7 +131,7 @@ export function order(estate, slot) {
   const items = [{chain, level, quantity}];
   if (id >= 12 && id % 3 === 0) items.push({chain:(chain + 1) % CHAINS.length, level:Math.max(0,level - 2), quantity:1});
   return {id, items, coins:(18 + 12 * (2 ** level)) * quantity + (items.length > 1 ? 15 : 0),
-    stars:id === 0 ? 10 : 10 + (level - 1) * 5 + (quantity - 1) * 7 + (items.length > 1 ? 5 : 0)};
+    stars:id === 0 ? 10 : 10 + (level - 1) * 5 + (quantity - 1) * 7 + (items.length > 1 ? 5 : 0), eventEnergy:quantity * level};
 }
 
 export function matches(estate, requirement) {
@@ -146,6 +146,7 @@ export function serve(estate, slot) {
   removal.flat().forEach(index => { estate.board[index] = null; });
   estate.coins += request.coins;
   estate.stars += request.stars;
+  estate.eventEnergy = (estate.eventEnergy ?? 0) + request.eventEnergy;
   estate.orders[slot] = estate.nextOrder++;
   estate.delivered++;
   if (estate.delivered % 3 === 0) awardPack(estate, ['Common','Great','Rare','XL Great','XL Rare','Advanced'][(estate.delivered / 3 - 1) % 6]);
