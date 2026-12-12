@@ -120,7 +120,7 @@ function renderOrders() {
       if (need.quantity > 1) needs.append(document.createTextNode('×' + need.quantity));
     }
     const rewards = element('div','','order-rewards');
-    rewards.append(image(art('sprite_5_2.png'),'Coins'),document.createTextNode('+'+request.coins),image(art('sprite_5_6.png'),'Restoration stars'),document.createTextNode('+'+request.stars));
+    rewards.append(image(art('sprite_5_2.png'),'Coins'),document.createTextNode('+'+request.coins),image(art('sprite_5_6.png'),'Restoration stars'),document.createTextNode('+'+request.stars),element('span','+'+request.eventEnergy+' Event Energy','order-event-energy'));
     const serve = control(completed ? 'Served ✓' : available ? 'Serve' : 'Collect items', () => {
       const order = Estate.serve(state, slot);
       if (!order) return;
@@ -129,7 +129,7 @@ function renderOrders() {
       receiptUntil = Date.now() + 1400;
       sound('reward');
       rewardFlight(card,document.querySelector('[data-balance="coins"]'),art('sprite_5_2.png'));
-      update('Order served · +' + order.coins + ' coins · +' + order.stars + ' Snow Stars');
+      update('Order served · +' + order.coins + ' coins · +' + order.stars + ' Snow Stars · +' + order.eventEnergy + ' Event Energy');
       setTimeout(renderOrders, 1430);
     }, {disabled:!available});
     card.append(portrait, needs, rewards, serve);
