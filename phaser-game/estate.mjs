@@ -33,7 +33,7 @@ export function fresh(time = Date.now()) {
   board[30] = item(1, 0, 1);
   board[35] = item(2, 0, 1);
   return {version:1, board, coins:25, stars:0, gems:10, energy:MAX_ENERGY, energyAt:time, delivered:0, merges:0,
-    orders:[0,1,2], nextOrder:3, restored:0, storage:[], packs:{}, cards:[], pieces:[], energyBank:0, event:null,
+    smileys:0, orders:[0,1,2], nextOrder:3, restored:0, storage:[], packs:{}, cards:[], pieces:[], energyBank:0, event:null,
     goalKeys:{}, goalCounts:{}, goalClaims:{}, dailyLogin:-1, streak:0, milestones:0, introSeen:false, sound:true};
 }
 
@@ -131,7 +131,7 @@ export function order(estate, slot) {
   const items = [{chain, level, quantity}];
   if (id >= 12 && id % 3 === 0) items.push({chain:(chain + 1) % CHAINS.length, level:Math.max(0,level - 2), quantity:1});
   return {id, items, coins:(18 + 12 * (2 ** level)) * quantity + (items.length > 1 ? 15 : 0),
-    stars:id === 0 ? 10 : 10 + (level - 1) * 5 + (quantity - 1) * 7 + (items.length > 1 ? 5 : 0), eventEnergy:quantity * level};
+    stars:id === 0 ? 10 : 10 + (level - 1) * 5 + (quantity - 1) * 7 + (items.length > 1 ? 5 : 0), eventEnergy:quantity * level, smileys:quantity};
 }
 
 export function matches(estate, requirement) {
@@ -147,6 +147,7 @@ export function serve(estate, slot) {
   estate.coins += request.coins;
   estate.stars += request.stars;
   estate.eventEnergy = (estate.eventEnergy ?? 0) + request.eventEnergy;
+  estate.smileys = (estate.smileys ?? 0) + request.smileys;
   estate.orders[slot] = estate.nextOrder++;
   estate.delivered++;
   if (estate.delivered % 3 === 0) awardPack(estate, ['Common','Great','Rare','XL Great','XL Rare','Advanced'][(estate.delivered / 3 - 1) % 6]);
@@ -293,4 +294,22 @@ export function openPack(estate, pack, at = Date.now(), random = Math.random) {
   estate.energyBank += energy;
   estate.packs[pack]--;
   return {cards, puzzle, energy, diamond:active && rule.diamond};
+}
+
+// Free loyalty tokens earned only by serving customer orders.
+export const SMILEY_REWARDS = Object.freeze([
+  Object.freeze({chain:0,level:1,cost:3}),
+  Object.freeze({chain:1,level:1,cost:3}),
+  Object.freeze({chain:2,level:2,cost:6}),
+  Object.freeze({chain:4,level:2,cost:6}),
+]);
+export function exchangeSmiley(estate, choice) {
+  if (!Number.isInteger(choice) || choice < 0 || choice >= SMILEY_REWARDS.length) return false;
+  const reward = SMILEY_REWARDS[choice];
+  const balance = estate.smileys ?? 0;
+  const free = estate.board.indexOf(null);
+  if (!Number.isSafeInteger(balance) || balance < reward.cost || free < 0) return false;
+  estate.board[free] = item(reward.chain,reward.level);
+  estate.smileys = balance - reward.cost;
+  return true;
 }
