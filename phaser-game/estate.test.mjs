@@ -78,3 +78,25 @@ test('the prize pack opens once, follows the odds, and banks Energy', () => {
   assert.equal(estate.energyBank,10);
   assert.equal(estate.pieces.length,2);
 });
+
+test('smileys are earned once and exchanged only with sufficient balance and board space', () => {
+  const estate = game.fresh(start);
+  delete estate.smileys; // older save
+  assert.equal(game.serve(estate,0),null);
+  game.move(estate,22,23,start);
+  game.move(estate,23,24,start);
+  assert.ok(game.serve(estate,0));
+  assert.equal(game.serve(estate,0),null);
+  assert.equal(estate.smileys,1);
+  assert.equal(game.exchangeSmiley(estate,0),false);
+  estate.smileys = 3;
+  const free = estate.board.indexOf(null);
+  assert.equal(game.exchangeSmiley(estate,-1),false);
+  assert.equal(game.exchangeSmiley(estate,0),true);
+  assert.deepEqual(estate.board[free],game.item(0,1));
+  assert.equal(estate.smileys,0);
+  estate.smileys = 6;
+  estate.board.fill(game.item(0));
+  assert.equal(game.exchangeSmiley(estate,2),false);
+  assert.equal(estate.smileys,6);
+});
