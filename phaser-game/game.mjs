@@ -121,6 +121,7 @@ function renderOrders() {
     }
     const rewards = element('div','','order-rewards');
     rewards.append(image(art('sprite_5_2.png'),'Coins'),document.createTextNode('+'+request.coins),image(art('sprite_5_6.png'),'Restoration stars'),document.createTextNode('+'+request.stars),element('span','+'+request.eventEnergy+' Event Energy','order-event-energy'));
+    rewards.append(control('+'+request.smileys+' Smileys',showSmileyExchange,{gold:true}));
     const serve = control(completed ? 'Served ✓' : available ? 'Serve' : 'Collect items', () => {
       const order = Estate.serve(state, slot);
       if (!order) return;
@@ -438,7 +439,7 @@ function showMenu() {
     control('Player profile',village.profile), control('Village shop',village.shop),
     control('Chest cabinet',village.chests), control('Card album',village.album),
     control('Harbour Rally',village.race), control('Harbour Bonus Trail',village.bonus),
-    control('Market Treasures',village.market),
+    control('Market Treasures',village.market), control('Smiley Exchange · '+(state.smileys ?? 0),showSmileyExchange),
     control('Story', () => storyIndex()), control('Weekly Challenge', () => showGoal('Weekly')),
     control('5-Day Event',festival.open),
     control('Monthly Challenge', () => showGoal('Monthly')), control('Deluxe Challenge',openTrail,{gold:true}),
@@ -681,3 +682,18 @@ window.setInterval(() => {
     else $('countdown').textContent = trailTimer(Date.now());
   }
 }, 1000);
+
+function showSmileyExchange() {
+  const grid = element('div','','village-hub-grid');
+  Estate.SMILEY_REWARDS.forEach((reward,index) => {
+    const name = Estate.CHAINS[reward.chain][reward.level];
+    const tile = control(name+' · '+reward.cost+' Smileys',() => {
+      if (!Estate.exchangeSmiley(state,index)) return;
+      sound('reward'); update(); showSmileyExchange();
+    },{disabled:(state.smileys ?? 0)<reward.cost || !state.board.includes(null),gold:true});
+    tile.prepend(image(art(textureName({...reward,kind:'item'})+'.png'),name));
+    grid.append(tile);
+  });
+  sheet('Smiley Exchange',[element('p','Balance: '+(state.smileys ?? 0)+' Smileys'),grid,
+    element('p',state.board.includes(null)?'Serve orders to earn Smileys. Redeemed items go straight to your board.':'Make an empty space on your board to exchange.' )]);
+}
