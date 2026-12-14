@@ -9,7 +9,7 @@ test('opening merges clear frost and webs, and the exact order pays only once', 
   assert.equal(estate.board.length, 63);
   assert.equal(game.serve(estate,0), null);
   assert.equal(game.move(estate,22,23,start),'merge');
-  assert.equal(estate.board[30].lock,0);
+  assert.equal(estate.board[30].lock,2);
   assert.equal(game.move(estate,23,24,start),'merge');
   assert.equal(estate.board[24].level,2);
   assert.equal(estate.board[24].lock,0);
@@ -99,4 +99,22 @@ test('smileys are earned once and exchanged only with sufficient balance and boa
   estate.board.fill(game.item(0));
   assert.equal(game.exchangeSmiley(estate,2),false);
   assert.equal(estate.smileys,6);
+});
+
+ test('intact crates resist direct merges; adjacent merges expose webs without crossing rows', () => {
+  const estate = game.fresh(start);
+  estate.board[21] = game.item(0,0,1);
+  assert.equal(game.move(estate,22,21,start),'');
+  assert.equal(estate.board[21].lock,1);
+  assert.equal(game.move(estate,22,23,start),'merge');
+  assert.equal(estate.board[30].lock,2);
+  estate.board[22] = game.item(1);
+  assert.equal(game.move(estate,22,30,start),'merge');
+  assert.equal(estate.board[30].lock,0);
+  assert.equal(estate.board[30].level,1);
+  estate.board[20] = game.item(0);
+  estate.board[19] = game.item(0);
+  estate.board[21] = game.item(0,0,1);
+  assert.equal(game.move(estate,19,20,start),'merge');
+  assert.equal(estate.board[21].lock,1);
 });
