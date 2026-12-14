@@ -88,6 +88,7 @@ export function move(estate, source, target, time = Date.now()) {
     return 'move';
   }
   const matching = from.kind === 'item' && to.kind === 'item' && from.chain === to.chain && from.level === to.level;
+  if (to.lock === 1) return ''; // intact crates cannot be merged directly
   if (!matching || from.level === CHAINS[from.chain].length - 1) {
     if (matching || to.lock || from.kind !== 'item' || to.kind !== 'item') return '';
     [estate.board[source], estate.board[target]] = [to, from];
@@ -96,7 +97,9 @@ export function move(estate, source, target, time = Date.now()) {
   tick(estate, time);
   estate.board[source] = null;
   estate.board[target] = item(from.chain, from.level + 1);
-  for (const neighbor of neighbors(target)) if (estate.board[neighbor]?.lock === 1) estate.board[neighbor].lock = 0;
+  // A neighboring merge breaks the crate but leaves the item webbed.
+  // Only a matching merge onto that webbed item releases it.
+  for (const neighbor of neighbors(target)) if (estate.board[neighbor]?.lock === 1) estate.board[neighbor].lock = 2;
   estate.merges++;
   estate.eventEnergyPending = (estate.eventEnergyPending ?? 0) + 1;
   if (estate.merges % 20 === 0) awardPack(estate, 'Common');
