@@ -5,7 +5,8 @@ import * as Event from './festival.mjs';
 
 const START = Date.parse('2026-12-10T00:00:00+05:30');
 
-test('every fifth day rotates the full theme and returns to the first after three editions', () => {
+test('every second day rotates the full theme and returns to the first after three editions', () => {
+  assert.equal(Event.PERIOD, 2 * 86400000);
   const names = [0,1,2,3].map(index => Event.rotation(START + index * Event.PERIOD).theme.host);
   assert.deepEqual(names,['Pip','Tavi','Nori','Pip']);
   assert.equal(Event.rotation(START + Event.PERIOD - 1).theme.host,'Pip');
@@ -77,4 +78,15 @@ test('generation handles full boards and frozen pieces cannot be removed', () =>
   assert.equal(run.claimed[0],false);
   assert.equal(Event.discard(run,5),true);
   assert.equal(Event.claim(run,0),true);
+});
+
+ test('legacy five-day event migrates without losing unclaimed rewards', () => {
+  const estate = fresh(START);
+  const old = Event.festival(estate,START);
+  delete old.period;
+  old.found[0] = true;
+  const next = Event.festival(estate,START);
+  assert.notEqual(next,old);
+  assert.deepEqual(next.credits,[0]);
+  assert.equal(Event.festival(estate,START),next);
 });
