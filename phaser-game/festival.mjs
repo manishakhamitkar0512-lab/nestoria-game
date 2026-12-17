@@ -1,7 +1,7 @@
 import { DAY } from './estate.mjs';
 
 const ANCHOR = Date.parse('2026-12-10T00:00:00+05:30');
-export const PERIOD = 5 * DAY;
+export const PERIOD = 2 * DAY;
 export const COLUMNS = 6;
 export const SIZE = 42;
 export const THEMES = [
@@ -29,7 +29,7 @@ export function rotation(at = Date.now()) {
 export function festival(estate, at = Date.now()) {
   const {cycle} = rotation(at);
   const previous = estate.festival;
-  if (previous?.cycle === cycle) return previous;
+  if (previous?.cycle === cycle && previous.period === PERIOD) return previous;
   const board = Array(SIZE).fill(null);
   board[0] = {generator:true};
   for (const [index,level,lock = false] of [[1,0],[2,0],[3,1],[4,1],[7,2,true],[8,2],[10,0],[13,1]]) {
@@ -37,7 +37,7 @@ export function festival(estate, at = Date.now()) {
   }
 
   const credits = previous ? [...previous.credits, ...unclaimed(previous)] : [];
-  estate.festival = {cycle,board,found:Array(5).fill(false),claimed:Array(5).fill(false),vipClaimed:Array(5).fill(false),started:false,draws:0,credits};
+  estate.festival = {cycle,period:PERIOD,board,found:Array(5).fill(false),claimed:Array(5).fill(false),vipClaimed:Array(5).fill(false),started:false,draws:0,credits};
   return estate.festival;
 }
 
