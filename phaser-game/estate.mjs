@@ -80,7 +80,7 @@ function neighbors(index) {
 }
 
 export function move(estate, source, target, time = Date.now()) {
-  if (source === target || target < 0 || target >= estate.board.length) return '';
+  if (!Number.isInteger(source) || !Number.isInteger(target) || source < 0 || source >= estate.board.length || source === target || target < 0 || target >= estate.board.length) return '';
   const from = estate.board[source], to = estate.board[target];
   if (!from || from.lock) return '';
   if (!to) {
@@ -114,7 +114,7 @@ export function move(estate, source, target, time = Date.now()) {
 
 export function spawn(estate, index, time = Date.now(), random = Math.random) {
   const source = estate.board[index];
-  if (!source || source.kind !== 'generator' || source.ready > time) return false;
+  if (!Number.isInteger(index) || !source || source.lock || source.kind !== 'generator' || source.ready > time) return false;
   tick(estate, time);
   const free = neighbors(index).find(target => estate.board[target] === null) ?? estate.board.indexOf(null);
   if (free < 0 || estate.energy < 1) return false;
@@ -143,6 +143,7 @@ export function matches(estate, requirement) {
 }
 
 export function serve(estate, slot) {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= estate.orders.length) return null;
   const request = order(estate, slot);
   const removal = request.items.map(need => matches(estate, need).slice(0, need.quantity));
   if (removal.some((indices,index) => indices.length < request.items[index].quantity)) return null;
