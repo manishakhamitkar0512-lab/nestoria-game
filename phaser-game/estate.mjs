@@ -207,7 +207,9 @@ export function restore(estate) {
 export const TARGETS = {Daily:[10,3,'Great'], Weekly:[75,12,'XL Epic'], Monthly:[300,35,'XL Legendary']};
 export const MILESTONES = [10,50,150,500,1500,5000];
 
-export function claimGoal(estate, name) {
+export function claimGoal(estate, name, at = Date.now()) {
+  if (!Object.hasOwn(TARGETS, name)) return false;
+  tick(estate, at);
   const [target, gems, pack] = TARGETS[name];
   if ((estate.goalCounts[name] ?? 0) < target || estate.goalClaims[name]) return false;
   estate.goalClaims[name] = true;
