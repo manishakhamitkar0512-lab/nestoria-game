@@ -65,6 +65,11 @@ export function tick(estate, time) {
       changed = true;
     }
   }
+  // Full energy must not accumulate a hidden regeneration balance.
+  if (estate.energy >= MAX_ENERGY && time > estate.energyAt) {
+    estate.energyAt = time;
+    changed = true;
+  }
   const units = Math.floor((time - estate.energyAt) / COST.interval);
   if (estate.energy < MAX_ENERGY && units > 0) {
     estate.energy = Math.min(MAX_ENERGY, estate.energy + units);
@@ -251,7 +256,7 @@ export function itemAction(estate, index, action) {
 
 export function withdraw(estate, index) {
   const free = estate.board.indexOf(null);
-  if (free < 0 || !estate.storage[index]) return false;
+  if (!Number.isInteger(index) || index < 0 || index >= estate.storage.length || free < 0 || !estate.storage[index]) return false;
   estate.board[free] = estate.storage.splice(index, 1)[0];
   return true;
 }
@@ -319,3 +324,4 @@ export function exchangeSmiley(estate, choice) {
   estate.smileys = balance - reward.cost;
   return true;
 }
+
