@@ -25,6 +25,10 @@ const ROOMS = ["Front steps", "Pantry", "Kitchen", "Garden", "Craft room", "Gues
 const COSTS = [10, 25, 45, 75, 110, 150, 210, 275]
 const GOALS = [10, 75, 300]
 const PERIOD_REWARDS = [3, 12, 35]
+const FESTIVAL_SECONDS = 2 * 86400
+const FESTIVAL_CELLS = 42
+const FESTIVAL_THEMES = ["Snowberry Bakery", "Garden Gala", "Craft Carnival"]
+const FESTIVAL_CHAINS = [0, 2, 3]
 const EVENT_DAYS = 5
 const EVENT_GOAL = 10
 const EVENT_GEMS = 3
@@ -56,6 +60,10 @@ func _init(save_to_disk := true):
 		state.collection = Collection.fresh()
 	if not state.has("storage_slots"):
 		state.storage_slots = STORAGE_MAX
+	if not state.has("event_energy"):
+		state.event_energy = 0
+	if not state.has("smileys"):
+		state.smileys = 0
 	tick(now())
 
 static func read_save(path: String) -> Dictionary:
@@ -66,7 +74,7 @@ static func read_save(path: String) -> Dictionary:
 		return {}
 	var defaults := fresh()
 	for key in defaults:
-		if key in ["snow_stars", "storage_slots", "collection", "guided_start"] and not decoded.has(key):
+		if key in ["snow_stars", "storage_slots", "collection", "guided_start", "event_energy", "smileys"] and not decoded.has(key):
 			continue
 		if not decoded.has(key):
 			return {}
@@ -142,6 +150,25 @@ static func read_save(path: String) -> Dictionary:
 		for count in event.counts:
 			if not (count is int or count is float) or count < 0 or count > EVENT_GOAL or count != floor(count):
 				return {}
+	for currency in ["event_energy", "smileys"]:
+		if decoded.get(currency, 0) < 0:
+			return {}
+	if decoded.has("festival"):
+		var run = decoded.festival
+		if not run is Dictionary or not run.get("board") is Array or run.board.size() != FESTIVAL_CELLS:
+			return {}
+		for key in ["cycle", "discovered", "claimed", "draws", "credits"]:
+			var value = run.get(key)
+			if not (value is int or value is float) or value != floor(value) or value < 0:
+				return {}
+			run[key] = int(value)
+		if run.discovered > 31 or run.claimed > 31 or (run.claimed & run.discovered) != run.claimed:
+			return {}
+		for index in range(FESTIVAL_CELLS):
+			var level = run.board[index]
+			if not (level is int or level is float) or level != floor(level) or (index == 0 and level != -2) or (index != 0 and (level < -1 or level > 5)):
+				return {}
+			run.board[index] = int(level)
 	if decoded.has("collection"):
 		if not Collection.valid(decoded.collection):
 			return {}
@@ -179,7 +206,7 @@ static func fresh() -> Dictionary:
 			board[index] = item((index + y) % CHAINS.size())
 			board[index].lock = 1
 	return {"snow_stars": 0, "storage_slots": STORAGE_START, "version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
-		"coins": 25, "gems": 10, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
+		"coins": 25, "gems": 10, "event_energy": 0, "smileys": 0, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
 		"tutorial": 0, "guided_start": true, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
 		"collection": Collection.fresh(), "sound": true, "order_ids": [0, 1, 2], "next_order": 3}
 
@@ -236,7 +263,7 @@ func spawn(index: int, time: int) -> bool:
 	if not valid(index):
 		return false
 	var source = state.board[index]
-	if source == null or source.kind != "generator" or generator_wait(source, time) > 0:
+	if source == null or source.kind != "generator" or source.lock != 0 or generator_wait(source, time) > 0:
 		return false
 	tick(time)
 	var free := empty_near(index)
@@ -255,7 +282,7 @@ func boost_generator(index: int, time: int, rewarded := false) -> bool:
 	if not valid(index) or (not rewarded and state.gems < GENERATOR_BOOST_GEMS):
 		return false
 	var source = state.board[index]
-	if source == null or source.kind != "generator" or generator_wait(source, time) == 0:
+	if source == null or source.kind != "generator" or source.lock != 0 or generator_wait(source, time) == 0:
 		return false
 	if not rewarded:
 		state.gems -= GENERATOR_BOOST_GEMS
@@ -305,6 +332,7 @@ func move(from: int, to: int) -> String:
 	state.board[to] = item(source.chain, int(source.level) + 1)
 	state.board[from] = null
 	state.merges += 1
+	state.event_energy += 1
 	if int(state.merges) % 20 == 0:
 		Collection.award(state.collection, "Common")
 	record_event_merge(time)
@@ -366,6 +394,8 @@ func opening_order_pending() -> bool:
 	return state.get("guided_start", false) and int(state.delivered) == 0
 
 func order(slot: int) -> Dictionary:
+	if slot < 0 or slot >= state.order_ids.size():
+		return {}
 	var id := int(state.order_ids[slot])
 	var chain := id % CHAINS.size()
 	var level := 2 if id == 0 and opening_order_pending() else mini(CHAINS[chain].size() - 1, 1 + id / 9)
@@ -377,7 +407,7 @@ func order(slot: int) -> Dictionary:
 		requirements.append({"chain": (chain + 1) % CHAINS.size(), "level": maxi(0, level - 2), "quantity": 1})
 		stars += 5
 		coins += 15
-	return {"chain": chain, "level": level, "quantity": quantity, "required": requirements, "coins": coins, "stars": stars}
+	return {"chain": chain, "level": level, "quantity": quantity, "required": requirements, "coins": coins, "stars": stars, "event_energy": 2 + level, "smileys": quantity}
 
 func order_matches(request: Dictionary) -> Array[int]:
 	var matches: Array[int] = []
@@ -389,6 +419,8 @@ func order_matches(request: Dictionary) -> Array[int]:
 
 func deliver(slot: int) -> bool:
 	var request := order(slot)
+	if request.is_empty():
+		return false
 	var removal: Array[int] = []
 	for requirement in request.required:
 		var matches := order_matches(requirement)
@@ -399,6 +431,8 @@ func deliver(slot: int) -> bool:
 		state.board[index] = null
 	state.coins += request.coins
 	state.snow_stars += request.stars
+	state.event_energy += request.event_energy
+	state.smileys += request.smileys
 	state.delivered += 1
 	if int(state.delivered) % 3 == 0:
 		var cycle := ["Common", "Great", "Rare", "XL Great", "XL Rare", "Advanced"]
@@ -472,6 +506,8 @@ func restore() -> bool:
 	return true
 
 func claim_period(index: int) -> bool:
+	if index < 0 or index >= GOALS.size():
+		return false
 	tick(now())
 	var period: Dictionary = state.periods[index]
 	if period.claimed or period.count < GOALS[index]:
@@ -618,3 +654,96 @@ func collect_pack_energy(time: int) -> int:
 			state.energy_clock = time
 		save()
 	return amount
+
+
+# Separate event board; main board and its five-day trail remain unchanged.
+func festival_cycle(time: int) -> int:
+	return maxi(0, time / FESTIVAL_SECONDS)
+
+func festival(time: int) -> Dictionary:
+	var cycle := festival_cycle(time)
+	var old: Dictionary = state.get("festival", {})
+	# A backward clock cannot reset the event or duplicate rewards.
+	if not old.is_empty() and old.cycle >= cycle:
+		return old
+	var credits := int(old.get("credits", 0))
+	for i in range(5):
+		if int(old.get("discovered", 0)) & (1 << i) and not int(old.get("claimed", 0)) & (1 << i):
+			credits += i + 1
+	var cells: Array = []
+	cells.resize(FESTIVAL_CELLS)
+	cells.fill(-1)
+	cells[0] = -2
+	cells[1] = 0
+	cells[2] = 0
+	cells[3] = 1
+	cells[4] = 1
+	state.festival = {"cycle": cycle, "board": cells, "discovered": 0, "claimed": 0, "draws": 0, "credits": credits}
+	save()
+	return state.festival
+
+func festival_generate(time: int) -> bool:
+	var run := festival(time)
+	var free: int = run.board.find(-1)
+	if free < 0:
+		return false
+	run.board[free] = 1 if int(run.draws) % 4 == 3 else 0
+	run.draws += 1
+	save()
+	return true
+
+func festival_move(source: int, target: int, time: int) -> String:
+	var run := festival(time)
+	if source <= 0 or target <= 0 or source >= FESTIVAL_CELLS or target >= FESTIVAL_CELLS or source == target:
+		return ""
+	var level: int = run.board[source]
+	var other: int = run.board[target]
+	if level < 0:
+		return ""
+	if other == -1:
+		run.board[target] = level
+		run.board[source] = -1
+		save()
+		return "move"
+	if other != level or level >= 5:
+		return ""
+	if state.event_energy < 1:
+		return "needs-energy"
+	state.event_energy -= 1
+	run.board[source] = -1
+	run.board[target] = level + 1
+	run.discovered = int(run.discovered) | (1 << level)
+	save()
+	return "merge"
+
+func festival_discard(index: int, time: int) -> bool:
+	var run := festival(time)
+	if index <= 0 or index >= FESTIVAL_CELLS or run.board[index] < 0:
+		return false
+	run.board[index] = -1
+	save()
+	return true
+
+func festival_claim(time: int) -> int:
+	var run := festival(time)
+	var amount: int = run.credits
+	for i in range(5):
+		if int(run.discovered) & (1 << i) and not int(run.claimed) & (1 << i):
+			amount += i + 1
+	run.claimed = run.discovered
+	run.credits = 0
+	state.gems += amount
+	if amount > 0:
+		save()
+	return amount
+
+func exchange_smileys(chain: int) -> bool:
+	if chain < 0 or chain >= CHAINS.size() or state.smileys < 5:
+		return false
+	var free := empty_near(31)
+	if free < 0:
+		return false
+	state.smileys -= 5
+	state.board[free] = item(chain, 1)
+	save()
+	return true

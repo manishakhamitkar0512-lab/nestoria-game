@@ -91,6 +91,32 @@ func _initialize() -> void:
 	var before = estate.state.energy
 	check(not estate.spawn(1, time), "Full board should reject taps")
 	check(estate.state.energy == before, "Full board should not waste energy")
+	var festival := Estate.new(false)
+	check(festival.order(-1).is_empty() and not festival.deliver(3), "Invalid orders cannot consume items")
+	check(not festival.claim_period(-1) and not festival.claim_period(3), "Invalid challenge periods are rejected")
+	check(festival.move(22, 23) == "merge" and festival.move(23, 24) == "merge", "Main merges succeed")
+	check(festival.deliver(0), "Opening order serves")
+	check(festival.state.event_energy == 6 and festival.state.smileys == 1, "Orders and merges fund event energy; orders earn Smileys")
+	var main_board = festival.state.board.duplicate(true)
+	var run := festival.festival(time)
+	check(run.board.size() == 42 and run.board[0] == -2, "Separate 42-cell event board")
+	check(festival.festival_move(1, 2, time) == "merge" and festival.state.event_energy == 5, "Event merge consumes only event energy")
+	check(festival.state.board == main_board and festival.state.energy == 100, "Main board and normal energy unaffected")
+	check(festival.festival_claim(time) == 1 and festival.festival_claim(time) == 0, "Discovery reward is issued once")
+	check(festival.festival_move(3, 4, time) == "merge", "Next discovery")
+	var next_time := (festival.festival_cycle(time) + 1) * Estate.FESTIVAL_SECONDS
+	var next := festival.festival(next_time)
+	check(next.cycle == run.cycle + 1 and next.credits == 2, "48-hour rotation preserves unclaimed reward")
+	check(festival.festival(time).cycle == next.cycle, "Clock rollback cannot restart prior event")
+	check(festival.festival_claim(next_time) == 2 and festival.festival_claim(next_time) == 0, "Carryover is issued once")
+	festival.state.event_energy = 0
+	check(festival.festival_move(1, 2, next_time) == "needs-energy", "Energy shortage prevents mutation")
+	check(festival.festival_move(0, 1, next_time) == "" and festival.festival_move(-1, 2, next_time) == "", "Invalid and generator moves are rejected")
+	check(festival.festival_generate(next_time), "Event generator produces items")
+	festival.state.smileys = 5
+	check(festival.exchange_smileys(2) and festival.state.smileys == 0, "Smileys exchange for a main board item")
+	check(not festival.exchange_smileys(2), "Cannot overdraw Smileys")
 	if not failed:
 		print("Nestoria economy, board, orders, restoration and reward checks passed.")
 	quit(int(failed))
+

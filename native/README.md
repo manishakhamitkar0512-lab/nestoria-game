@@ -38,3 +38,12 @@ Device acceptance requires testing touch and safe areas on Android and iOS, timi
 ## Rewarded ads
 
 Native builds can use the Poing Studios Godot AdMob plugin (GDScript v5). Install the addon, configure its mobile app IDs and consent flow, and set the configured ad-unit IDs through `nestoria/ads/rewarded_android` and `nestoria/ads/rewarded_ios` in Godot Project Settings. Keep these settings blank until the mobile build is ready to request ads. Verify the reward callback with test ad units before enabling production units. The game credits gems only after the SDK reports an earned reward. Browser previews show the bonus panel with the ad button disabled.
+
+
+## Native challenge integration
+
+The Main Menu now includes Special Events and Smiley Exchange. Special Events uses a separate 6×7 board and rotates across the bakery, garden and craft themes every 48 hours. Merge items on the main board or fulfill orders to earn Event Energy; event-board merges consume only Event Energy. Earn gems by discovering higher-level items, including unclaimed discoveries carried into the next rotation. Orders also grant Smileys, exchangeable for level-two items on the main board. Existing saves default to zero of both currencies. The existing five-day main-board challenge and store-gated Deluxe rewards remain separate.
+
+The current event artwork reuses the original native item sprites and character portraits; custom seasonal artwork and competitive online events are not implemented.
+
+Validation on Godot 4.8 Linux: run the four headless suites (estate, progression, collection, game) before export. iOS signing, device acceptance, store sandbox products, and matching export templates still need to be configured. No paid functionality is simulated.

@@ -22,7 +22,7 @@ const PANEL_HEIGHTS = {
 	"Item": 540, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
 	"Island": 610, "Storage": 570,
 	"Card Album": 612, "Card Packs": 630, "Pack Odds": 625, "Pack Opened": 612,
-	"Island Puzzle": 612, "Collection Card": 442,
+	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465,
 }
 const REPAIR_ART = [
 	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
@@ -51,6 +51,9 @@ var styles: Dictionary = {}
 var enamel: Dictionary = {}
 var ui_font: Font
 var selected := -1
+var festival_selected := -1
+var festival_shown_cycle := -1
+var festival_pressed := -1
 var pressed := -1
 var held_at := Vector2.ZERO
 var pointer := Vector2.ZERO
@@ -306,6 +309,7 @@ func draw_header(hint: Dictionary) -> void:
 		var portrait := Rect2(rect.position + Vector2(6, 6), Vector2.ONE * portrait_side)
 		finish_surface(portrait, Color("#ba8c74"), BRASS, false)
 		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-3))
+		caption("+%d E  +%d smiles" % [request.event_energy, request.smileys], rect.position + Vector2(3, rect.size.y - 22), 10, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
 		caption("+%d coins" % request.coins, rect.position + Vector2(3, rect.size.y - 7), 12, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
 		if request.required.size() == 1:
 			var side := 54.0 if first_order else 45.0
@@ -494,6 +498,10 @@ func draw_overlay(height: float) -> void:
 			draw_collection_card(y)
 		"5-Day Merge Challenge", "Deluxe Pass":
 			draw_merge_event(y, panel == "Deluxe Pass")
+		"Special Events":
+			draw_special_event(y)
+		"Smiley Exchange":
+			draw_smiley_exchange(y)
 		"Bonus reward":
 			draw_ad_reward(y)
 		"Story":
@@ -593,14 +601,13 @@ func draw_main_menu(y: float) -> void:
 		raised_text(tile[0], rect.position + Vector2(3, 88), 13, GOLD if deluxe else PAPER, 106)
 		actions.append({"rect": rect, "call": open_panel.bind(tile[2])})
 
-	var album := Rect2(34, y + 506, 352, 56)
-	button("Card Album", album, open_panel.bind("Card Album"))
-	picture("pack_art", Rect2(105, album.position.y + 2, 52, 52))
-	var total := 0
-	for count in estate.state.collection.packs.values():
-		total += int(count)
-	if total > 0:
-		raised_text("%d ready" % total, album.position + Vector2(263, 33), 13, GOLD, 80)
+	var shortcuts := [["Album", "Card Album", "pack_art"], ["Events", "Special Events", "sprite_0_5"], ["Smileys", "Smiley Exchange", "sprite_5_3"]]
+	for i in range(shortcuts.size()):
+		var tile: Array = shortcuts[i]
+		var rect := Rect2(34 + i * 120, y + 506, 112, 56)
+		button(tile[0], rect, open_panel.bind(tile[1]))
+		picture(tile[2], Rect2(rect.position + Vector2(2, 3), Vector2(34, 34)))
+
 
 func collection_tab(destination: String, y: float) -> void:
 	var destinations := ["Card Album", "Card Packs", "Island Puzzle"]
@@ -1087,6 +1094,12 @@ func _input(event: InputEvent) -> void:
 func start_pointer(position_on_screen: Vector2) -> void:
 	pointer = (position_on_screen - offset) / layout_scale
 	held_at = pointer
+	festival_pressed = -1
+	if panel == "Special Events":
+		for entry in actions:
+			if entry.has("festival_slot") and entry.rect.has_point(pointer):
+				festival_pressed = int(entry.festival_slot)
+				break
 	pressed = cell_at(pointer) if panel == "" else -1
 	dragging = false
 
@@ -1097,10 +1110,20 @@ func move_pointer(position_on_screen: Vector2) -> void:
 		dragging = piece != null and piece.lock == 0 and piece.kind != "bubble"
 
 func cancel_pointer() -> void:
+	festival_pressed = -1
 	pressed = -1
 	dragging = false
 
 func release() -> void:
+	var event_source := festival_pressed
+	festival_pressed = -1
+	if panel == "Special Events" and event_source > 0 and pointer.distance_to(held_at) > 12:
+		for entry in actions:
+			if entry.has("festival_slot") and entry.rect.has_point(pointer):
+				festival_selected = event_source
+				select_festival(int(entry.festival_slot), festival_shown_cycle)
+				return
+		return
 	var source := pressed
 	pressed = -1
 	if dragging:
@@ -1133,6 +1156,10 @@ func release() -> void:
 
 func open_panel(name: String) -> void:
 	panel = name
+	festival_selected = -1
+	festival_pressed = -1
+	if name == "Special Events":
+		festival_shown_cycle = int(estate.festival(Estate.now()).cycle)
 
 func show_scene(index: int) -> void:
 	chapter = index
@@ -1180,7 +1207,7 @@ func fulfill(slot: int) -> void:
 	if estate.deliver(slot):
 		order_receipts[slot] = {"request": request, "id": id, "opening": opening, "until": clock + 1.45}
 		play_sound("reward")
-		var reward := "+%d Snow Stars  ·  +%d coins" % [request.stars, request.coins]
+		var reward := "+%d stars · +%d coins · +%d event energy · +%d smileys" % [request.stars, request.coins, request.event_energy, request.smileys]
 		if int(estate.state.delivered) % 3 == 0:
 			reward += "  ·  +1 pack"
 		notify_player(reward)
@@ -1252,3 +1279,84 @@ func save_ownership() -> void:
 	estate.save()
 	if store.owned:
 		play_sound("reward")
+
+
+func draw_special_event(y: float) -> void:
+	var time := Estate.now()
+	var run := estate.festival(time)
+	var cycle: int = run.cycle
+	if festival_shown_cycle != cycle:
+		festival_selected = -1
+		festival_shown_cycle = cycle
+	var theme: int = cycle % Estate.FESTIVAL_THEMES.size()
+	var chain: int = Estate.FESTIVAL_CHAINS[theme]
+	var remaining := maxi(0, (cycle + 1) * Estate.FESTIVAL_SECONDS - time)
+	cover("workshop", Rect2(34, y, 352, 80), Color(.76, .78, .78))
+	picture("customer_%d" % theme, Rect2(39, y + 3, 73, 73))
+	raised_text(Estate.FESTIVAL_THEMES[theme], Vector2(115, y + 30), 20, PAPER, 262)
+	raised_text("%dh %02dm left" % [remaining / 3600, (remaining / 60) % 60], Vector2(115, y + 60), 14, GOLD, 262)
+	caption("Event energy: %d" % estate.state.event_energy, Vector2(34, y + 103), 16, BODY)
+	caption("Merge or serve orders to earn", Vector2(34, y + 125), 13, BODY)
+	for i in range(Estate.FESTIVAL_CELLS):
+		var rect := Rect2(34 + i % 6 * 59, y + 138 + i / 6 * 52, 55, 49)
+		var level: int = run.board[i]
+		finish_surface(rect, TEAL if i == festival_selected else Color("#8798bd"), GOLD if i == festival_selected else BRASS, false)
+		if level == -2:
+			piece_art({"kind": "generator", "chain": chain, "level": 0, "lock": 0}, rect)
+		elif level >= 0:
+			piece_art(Estate.item(chain,level), rect)
+		actions.append({"rect": rect, "call": select_festival.bind(i, cycle), "festival_slot": i})
+	var claim_ready: bool = int(run.credits) > 0 or run.discovered != run.claimed
+	button("Claim gems", Rect2(34, y + 512, 169, 39), claim_festival, claim_ready, true)
+	button("Remove selected", Rect2(215, y + 512, 171, 39), remove_festival, festival_selected > 0)
+	var hint := status if Time.get_ticks_msec() < status_until else "Tap matching items or drag onto a match."
+	caption(hint, Vector2(34, y + 574), 12, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
+
+func select_festival(index: int, cycle: int) -> void:
+	var time := Estate.now()
+	var run := estate.festival(time)
+	if int(run.cycle) != cycle:
+		festival_selected = -1
+		return
+	if index == 0:
+		if estate.festival_generate(time):
+			play_sound("tap")
+		else:
+			notify_player("Event board full. Merge or remove an item.")
+		festival_selected = -1
+		return
+	if festival_selected >= 0 and festival_selected != index:
+		var result := estate.festival_move(festival_selected, index, time)
+		if result == "needs-energy":
+			notify_player("Earn Event Energy from main-board merges and orders.")
+			return
+		if result != "":
+			play_sound("merge" if result == "merge" else "tap")
+			festival_selected = -1
+			return
+	festival_selected = index if run.board[index] >= 0 and festival_selected != index else -1
+
+func claim_festival() -> void:
+	var amount := estate.festival_claim(Estate.now())
+	if amount > 0:
+		play_sound("reward")
+		notify_player("+%d festival gems" % amount)
+
+func remove_festival() -> void:
+	if estate.festival_discard(festival_selected, Estate.now()):
+		festival_selected = -1
+
+func draw_smiley_exchange(y: float) -> void:
+	caption("Smileys: %d" % estate.state.smileys, Vector2(34, y + 27), 20, BODY)
+	caption(status if Time.get_ticks_msec() < status_until else "Serve orders to collect Smileys.", Vector2(34, y + 52), 14, BODY)
+	for i in range(Estate.CHAINS.size()):
+		var rect := Rect2(34 + i % 3 * 118, y + 70 + i / 3 * 140, 112, 128)
+		finish_surface(rect, TEAL, BRASS)
+		piece_art(Estate.item(i, 1), Rect2(rect.position + Vector2(20, 3), Vector2(72, 72)))
+		raised_text(Estate.CHAINS[i][1], rect.position + Vector2(2, 87), 12, PAPER, 108)
+		button("5 Smileys", Rect2(rect.position + Vector2(4, 94), Vector2(104, 29)), exchange_smiley.bind(i), estate.state.smileys >= 5 and estate.empty_near(31) >= 0, true)
+
+func exchange_smiley(chain: int) -> void:
+	if estate.exchange_smileys(chain):
+		play_sound("reward")
+		notify_player("Item added to your main board.")

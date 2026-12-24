@@ -41,6 +41,19 @@ func run() -> void:
 	assert(game.opening_hint().get("serve", false))
 	game.fulfill(0)
 	assert(game.opening_hint().is_empty() and game.order_receipts[0].opening)
+	game.open_panel("Special Events")
+	assert(game.panel == "Special Events")
+	await process_frame
+	await process_frame
+	var cycle: int = game.estate.festival(Estate.now()).cycle
+	game.select_festival(1, cycle)
+	assert(game.festival_selected == 1)
+	game.select_festival(2, cycle)
+	assert(game.estate.festival(Estate.now()).board[2] == 1)
+	game.open_panel("Smiley Exchange")
+	game.estate.state.smileys = 5
+	game.exchange_smiley(0)
+	assert(game.estate.state.smileys == 0)
 	game.estate.state.snow_stars = 1000
 	game.open_panel("Island")
 	game.repair()
@@ -100,6 +113,14 @@ func run() -> void:
 	game.queue_free()
 	await process_frame
 	var estate := Estate.new()
+	estate.state.event_energy = 12
+	estate.state.smileys = 6
+	var festival_state := estate.festival(Estate.now())
+	estate.festival_move(1, 2, Estate.now())
+	estate.save()
+	var event_reopened := Estate.new()
+	assert(event_reopened.state.event_energy == 11 and event_reopened.state.smileys == 6)
+	assert(event_reopened.state.festival.board == festival_state.board)
 	estate.state.coins = 249
 	estate.save()
 	estate.state.coins = 250
@@ -115,6 +136,9 @@ func run() -> void:
 	legacy.erase("guided_start")
 	legacy.erase("snow_stars")
 	legacy.erase("storage_slots")
+	legacy.erase("event_energy")
+	legacy.erase("smileys")
+	legacy.erase("festival")
 	var old_save := FileAccess.open(Estate.SAVE, FileAccess.WRITE)
 	old_save.store_string(JSON.stringify(legacy))
 	old_save.close()
@@ -122,6 +146,7 @@ func run() -> void:
 	assert(migrated.state.coins == legacy.coins and migrated.state.board == legacy.board)
 	assert(not migrated.opening_order_pending() and migrated.order(0).level == 1)
 	assert(migrated.state.storage_slots == 16 and migrated.state.snow_stars == 0)
+	assert(migrated.state.event_energy == 0 and migrated.state.smileys == 0)
 	# Return to the recovery fixture before checking backup behavior.
 	var corrupted := FileAccess.open(Estate.SAVE, FileAccess.WRITE)
 	corrupted.store_string(JSON.stringify(malformed))
@@ -135,3 +160,4 @@ func run() -> void:
 	assert(reopened.state.board == recovered.state.board)
 	print("Nestoria drag input, board geometry, scenes, artwork and save recovery checks passed.")
 	quit()
+
