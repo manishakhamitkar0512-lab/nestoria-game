@@ -27,7 +27,10 @@ const GOALS = [10, 75, 300]
 const PERIOD_REWARDS = [3, 12, 35]
 const FESTIVAL_SECONDS = 2 * 86400
 const FESTIVAL_CELLS = 42
-const FESTIVAL_THEMES = ["Snowberry Bakery", "Garden Gala", "Craft Carnival"]
+const FESTIVAL_THEMES = ["Snowberry Bakery", "Starlight Workshop", "Seaglass Regatta"]
+const FESTIVAL_ART = ["bakery", "sky", "harbour"]
+const FROSTY_TARGETS = [10, 25, 50]
+const FROSTY_REWARDS = [3, 6, 12]
 const FESTIVAL_CHAINS = [0, 2, 3]
 const EVENT_DAYS = 5
 const EVENT_GOAL = 10
@@ -153,8 +156,10 @@ static func read_save(path: String) -> Dictionary:
 	for currency in ["event_energy", "smileys"]:
 		if decoded.get(currency, 0) < 0:
 			return {}
-	if decoded.has("festival"):
-		var run = decoded.festival
+	for mode in ["festival", "frosty", "trail_board"]:
+		if not decoded.has(mode):
+			continue
+		var run = decoded[mode]
 		if not run is Dictionary or not run.get("board") is Array or run.board.size() != FESTIVAL_CELLS:
 			return {}
 		for key in ["cycle", "discovered", "claimed", "draws", "credits"]:
@@ -162,6 +167,14 @@ static func read_save(path: String) -> Dictionary:
 			if not (value is int or value is float) or value != floor(value) or value < 0:
 				return {}
 			run[key] = int(value)
+		if mode == "frosty":
+			for key in ["score", "tiers"]:
+				var value = run.get(key)
+				if not (value is int or value is float) or value != floor(value) or value < 0:
+					return {}
+				run[key] = int(value)
+			if run.tiers > 7:
+				return {}
 		if run.discovered > 31 or run.claimed > 31 or (run.claimed & run.discovered) != run.claimed:
 			return {}
 		for index in range(FESTIVAL_CELLS):
@@ -567,7 +580,11 @@ func start_event(time: int) -> bool:
 	var today := int(time / 86400)
 	if today < event_data().start_day:
 		return false
+	# Do not destroy earned free rewards; settle them before the next run.
+	for index in range(EVENT_DAYS):
+		claim_event_reward(index)
 	state.merge_event = {"start_day": today, "counts": [0, 0, 0, 0, 0], "claimed": 0, "deluxe_claimed": 0}
+	state.erase("trail_board")
 	save()
 	return true
 
@@ -660,16 +677,28 @@ func collect_pack_energy(time: int) -> int:
 func festival_cycle(time: int) -> int:
 	return maxi(0, time / FESTIVAL_SECONDS)
 
-func festival(time: int) -> Dictionary:
+func festival(time: int, mode := "festival") -> Dictionary:
+	if mode not in ["festival", "frosty", "trail_board"]:
+		return {}
 	var cycle := festival_cycle(time)
-	var old: Dictionary = state.get("festival", {})
+	if mode == "trail_board":
+		var day := event_day(time)
+		if day < 0 or day >= EVENT_DAYS:
+			return {}
+		cycle = int(event_data().start_day)
+	var old: Dictionary = state.get(mode, {})
 	# A backward clock cannot reset the event or duplicate rewards.
-	if not old.is_empty() and old.cycle >= cycle:
+	if not old.is_empty() and int(old.cycle) >= cycle:
 		return old
 	var credits := int(old.get("credits", 0))
-	for i in range(5):
-		if int(old.get("discovered", 0)) & (1 << i) and not int(old.get("claimed", 0)) & (1 << i):
-			credits += i + 1
+	if mode == "festival":
+		for i in range(5):
+			if int(old.get("discovered", 0)) & (1 << i) and not int(old.get("claimed", 0)) & (1 << i):
+				credits += i + 1
+	elif mode == "frosty":
+		for i in range(FROSTY_TARGETS.size()):
+			if int(old.get("score", 0)) >= FROSTY_TARGETS[i] and not int(old.get("tiers", 0)) & (1 << i):
+				credits += FROSTY_REWARDS[i]
 	var cells: Array = []
 	cells.resize(FESTIVAL_CELLS)
 	cells.fill(-1)
@@ -678,12 +707,17 @@ func festival(time: int) -> Dictionary:
 	cells[2] = 0
 	cells[3] = 1
 	cells[4] = 1
-	state.festival = {"cycle": cycle, "board": cells, "discovered": 0, "claimed": 0, "draws": 0, "credits": credits}
+	state[mode] = {"cycle": cycle, "board": cells, "discovered": 0, "claimed": 0, "draws": 0, "credits": credits}
+	if mode == "frosty":
+		state[mode].score = 0
+		state[mode].tiers = 0
 	save()
-	return state.festival
+	return state[mode]
 
-func festival_generate(time: int) -> bool:
-	var run := festival(time)
+func festival_generate(time: int, mode := "festival") -> bool:
+	var run := festival(time, mode)
+	if run.is_empty():
+		return false
 	var free: int = run.board.find(-1)
 	if free < 0:
 		return false
@@ -692,9 +726,9 @@ func festival_generate(time: int) -> bool:
 	save()
 	return true
 
-func festival_move(source: int, target: int, time: int) -> String:
-	var run := festival(time)
-	if source <= 0 or target <= 0 or source >= FESTIVAL_CELLS or target >= FESTIVAL_CELLS or source == target:
+func festival_move(source: int, target: int, time: int, mode := "festival") -> String:
+	var run := festival(time, mode)
+	if run.is_empty() or source <= 0 or target <= 0 or source >= FESTIVAL_CELLS or target >= FESTIVAL_CELLS or source == target:
 		return ""
 	var level: int = run.board[source]
 	var other: int = run.board[target]
@@ -713,24 +747,48 @@ func festival_move(source: int, target: int, time: int) -> String:
 	run.board[source] = -1
 	run.board[target] = level + 1
 	run.discovered = int(run.discovered) | (1 << level)
+	if mode == "frosty":
+		run.score += level + 1
+	elif mode == "trail_board":
+		record_event_merge(time)
 	save()
 	return "merge"
 
-func festival_discard(index: int, time: int) -> bool:
-	var run := festival(time)
-	if index <= 0 or index >= FESTIVAL_CELLS or run.board[index] < 0:
+func festival_discard(index: int, time: int, mode := "festival") -> bool:
+	var run := festival(time, mode)
+	if run.is_empty() or index <= 0 or index >= FESTIVAL_CELLS or run.board[index] < 0:
 		return false
 	run.board[index] = -1
 	save()
 	return true
 
-func festival_claim(time: int) -> int:
-	var run := festival(time)
+func festival_claim_ready(run: Dictionary, mode := "festival") -> bool:
+	if run.is_empty() or mode == "trail_board":
+		return false
+	if int(run.credits) > 0:
+		return true
+	if mode == "frosty":
+		for i in range(FROSTY_TARGETS.size()):
+			if int(run.score) >= FROSTY_TARGETS[i] and not int(run.tiers) & (1 << i):
+				return true
+		return false
+	return run.discovered != run.claimed
+
+func festival_claim(time: int, mode := "festival") -> int:
+	var run := festival(time, mode)
+	if run.is_empty() or mode == "trail_board":
+		return 0
 	var amount: int = run.credits
-	for i in range(5):
-		if int(run.discovered) & (1 << i) and not int(run.claimed) & (1 << i):
-			amount += i + 1
-	run.claimed = run.discovered
+	if mode == "frosty":
+		for i in range(FROSTY_TARGETS.size()):
+			if int(run.score) >= FROSTY_TARGETS[i] and not int(run.tiers) & (1 << i):
+				amount += FROSTY_REWARDS[i]
+				run.tiers = int(run.tiers) | (1 << i)
+	else:
+		for i in range(5):
+			if int(run.discovered) & (1 << i) and not int(run.claimed) & (1 << i):
+				amount += i + 1
+		run.claimed = run.discovered
 	run.credits = 0
 	state.gems += amount
 	if amount > 0:
@@ -747,3 +805,15 @@ func exchange_smileys(chain: int) -> bool:
 	state.board[free] = item(chain, 1)
 	save()
 	return true
+
+# Called only from the earned-reward callback of a real rewarded ad.
+func grant_energy_ad_reward(time: int) -> int:
+	tick(time)
+	var amount := mini(25, ENERGY_MAX - int(state.energy))
+	if amount <= 0:
+		return 0
+	state.energy += amount
+	if state.energy == ENERGY_MAX:
+		state.energy_clock = time
+	save()
+	return amount

@@ -1,0 +1,67 @@
+name: Native Godot iOS compile check (unsigned)
+on:
+  push:
+    branches: [native-challenges]
+    paths: ['native/**', '.github/workflows/native-ios-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-ios-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    # Only run on the public repository using standard free runners.
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install matching Godot engine and templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_macos.universal.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS" >> "$GITHUB_PATH"
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/templates"
+          dest="$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
+          mkdir -p "$dest"
+          cp "$RUNNER_TEMP/templates/templates/ios.zip" "$dest/ios.zip"
+      - name: Import and test native game
+        working-directory: native
+        shell: bash
+        run: |
+          set -euo pipefail
+          Godot --headless --editor --import --quit
+          for suite in estate progression collection game; do
+            Godot --headless --script "res://tests/${suite}_test.gd"
+          done
+      - name: Export unsigned Xcode project
+        working-directory: native
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Non-signing placeholder is used ONLY for this compile check.
+          # Never use it in a signed distribution build.
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          path=Path('export_presets.cfg')
+          text=path.read_text()
+          needle='[preset.1.options]\n'
+          assert needle in text
+          text=text.replace(needle, needle+'application/export_project_only=true\napplication/app_store_team_id="AAAAAAAAAA"\n',1)
+          path.write_text(text)
+          PYTHON
+          mkdir -p exports/unsigned
+          Godot --headless --export-debug iOS exports/unsigned/Nestoria.xcodeproj
+          test -d exports/unsigned/Nestoria.xcodeproj
+      - name: Compile iOS device target without signing
+        working-directory: native
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project exports/unsigned/Nestoria.xcodeproj -scheme Nestoria -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          echo "Unsigned iOS device compile succeeded. This does NOT create an installable IPA or upload to TestFlight."

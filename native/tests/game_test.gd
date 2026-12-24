@@ -50,6 +50,22 @@ func run() -> void:
 	assert(game.festival_selected == 1)
 	game.select_festival(2, cycle)
 	assert(game.estate.festival(Estate.now()).board[2] == 1)
+	for theme in Estate.FESTIVAL_ART:
+		assert(game.textures.has("festival-" + theme))
+		for level in range(6):
+			assert(game.textures.has("festival-%s-%d" % [theme, level]))
+	game.open_panel("Frosty Challenge")
+	assert(game.panel == "Frosty Challenge")
+	var frost_cycle: int = game.estate.festival(Estate.now(), "frosty").cycle
+	game.select_festival(1, frost_cycle)
+	game.select_festival(2, frost_cycle)
+	assert(game.estate.festival(Estate.now(), "frosty").score == 1)
+	assert(game.estate.start_event(Estate.now()))
+	game.open_panel("Five-day event board")
+	var trail_cycle: int = game.estate.festival(Estate.now(), "trail_board").cycle
+	game.select_festival(1, trail_cycle)
+	game.select_festival(2, trail_cycle)
+	assert(game.estate.event_data().counts[0] == 1)
 	game.open_panel("Smiley Exchange")
 	game.estate.state.smileys = 5
 	game.exchange_smiley(0)

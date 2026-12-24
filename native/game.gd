@@ -16,13 +16,13 @@ const TEAL = Color("#286f76")
 const BODY = Color("#523a34")
 const PANEL_HEIGHTS = {
 	"Menu": 658, "Shop": 598, "Story": 392, "Daily challenge": 432,
-	"Weekly challenge": 432, "Monthly challenge": 432, "Energy": 388,
+	"Weekly challenge": 432, "Monthly challenge": 432, "Energy": 445,
 	"Daily reward": 452, "Achievements": 452, "Bonus reward": 464,
 	"Bonus bubble": 408, "Discard item": 190, "Settings": 145,
 	"Item": 540, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
 	"Island": 610, "Storage": 570,
 	"Card Album": 612, "Card Packs": 630, "Pack Odds": 625, "Pack Opened": 612,
-	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465,
+	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465, "Frosty Challenge": 680, "Five-day event board": 680,
 }
 const REPAIR_ART = [
 	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
@@ -103,6 +103,10 @@ func _ready() -> void:
 	ui_font = bold
 	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2", "pack_art", "frost_parcel"]:
 		load_art(path)
+	for theme in Estate.FESTIVAL_ART:
+		load_art("festival-" + theme)
+		for level in range(6):
+			load_art("festival-%s-%d" % [theme, level])
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
 	for index in range(CUSTOMER_COUNT):
@@ -127,6 +131,8 @@ func _ready() -> void:
 
 func load_art(name: String) -> void:
 	var extension := "png" if name in ["pack_art", "frost_parcel"] or name.begins_with("sprite_") or name.begins_with("repair_") or name.begins_with("customer_") else "jpg"
+	if name.begins_with("festival-") and name.split("-").size() == 3:
+		extension = "png"
 	var path := "res://art/%s.%s" % [name, extension]
 	if ResourceLoader.exists(path):
 		textures[name] = load(path)
@@ -498,7 +504,7 @@ func draw_overlay(height: float) -> void:
 			draw_collection_card(y)
 		"5-Day Merge Challenge", "Deluxe Pass":
 			draw_merge_event(y, panel == "Deluxe Pass")
-		"Special Events":
+		"Special Events", "Frosty Challenge", "Five-day event board":
 			draw_special_event(y)
 		"Smiley Exchange":
 			draw_smiley_exchange(y)
@@ -566,6 +572,7 @@ func draw_overlay(height: float) -> void:
 			var info := "Energy full" if energy == Estate.ENERGY_MAX else "Next energy in %d:%02d" % [next / 60, next % 60]
 			raised_text(info, Vector2(34, y + 203), 15, GOLD, 352)
 			button("Refill for 10 gems", Rect2(34, y + 247, 352, 46), energy_reward, estate.state.gems >= 10 and energy < Estate.ENERGY_MAX, true)
+			button("Watch ad · +25 energy" if ads.is_available() else "Rewarded ad unavailable", Rect2(34, y + 306, 352, 46), watch_energy_ad, ads.is_available() and energy < Estate.ENERGY_MAX)
 		"Shop":
 			draw_shop(y)
 		"Settings":
@@ -883,7 +890,7 @@ func draw_merge_event(y: float, deluxe: bool) -> void:
 	elif day < 0 or day >= Estate.EVENT_DAYS:
 		button("Start five-day challenge" if day < 0 else "Start next challenge", Rect2(43, y + 92, 334, 35), start_merge_event, true, true)
 	else:
-		raised_text("Day %d of %d" % [day + 1, Estate.EVENT_DAYS], Vector2(42, y + 115), 16, PAPER, 336)
+		button("Play Day %d event board" % (day + 1), Rect2(43, y + 92, 334, 35), open_panel.bind("Five-day event board"), true, true)
 	for index in range(Estate.EVENT_DAYS):
 		var row_y := y + 148 + index * 57
 		var complete: bool = event.counts[index] >= Estate.EVENT_GOAL
@@ -1095,7 +1102,7 @@ func start_pointer(position_on_screen: Vector2) -> void:
 	pointer = (position_on_screen - offset) / layout_scale
 	held_at = pointer
 	festival_pressed = -1
-	if panel == "Special Events":
+	if panel in ["Special Events", "Frosty Challenge", "Five-day event board"]:
 		for entry in actions:
 			if entry.has("festival_slot") and entry.rect.has_point(pointer):
 				festival_pressed = int(entry.festival_slot)
@@ -1117,7 +1124,7 @@ func cancel_pointer() -> void:
 func release() -> void:
 	var event_source := festival_pressed
 	festival_pressed = -1
-	if panel == "Special Events" and event_source > 0 and pointer.distance_to(held_at) > 12:
+	if panel in ["Special Events", "Frosty Challenge", "Five-day event board"] and event_source > 0 and pointer.distance_to(held_at) > 12:
 		for entry in actions:
 			if entry.has("festival_slot") and entry.rect.has_point(pointer):
 				festival_selected = event_source
@@ -1152,14 +1159,17 @@ func release() -> void:
 			elif estate.spawn(source, Estate.now()):
 				play_sound("tap")
 			else:
-				notify_player("Make space on the board or wait for energy.")
+				if estate.state.energy <= 0:
+					open_panel("Energy")
+				else:
+					notify_player("Make space on the board.")
 
 func open_panel(name: String) -> void:
 	panel = name
 	festival_selected = -1
 	festival_pressed = -1
-	if name == "Special Events":
-		festival_shown_cycle = int(estate.festival(Estate.now()).cycle)
+	if name in ["Special Events", "Frosty Challenge", "Five-day event board"]:
+		festival_shown_cycle = int(estate.festival(Estate.now(), current_event_mode()).get("cycle", -1))
 
 func show_scene(index: int) -> void:
 	chapter = index
@@ -1233,7 +1243,11 @@ func accept_ad_reward() -> void:
 		notify_player("Bonus claimed. %d gems added." % Estate.AD_GEMS)
 
 func start_merge_event() -> void:
-	estate.start_event(Estate.now())
+	var time := Estate.now()
+	if estate.event_day(time) >= Estate.EVENT_DAYS and store.is_owned(Store.DELUXE_PASS):
+		for day in range(Estate.EVENT_DAYS):
+			estate.claim_event_reward(day, true)
+	estate.start_event(time)
 
 func claim_merge_event(day: int, deluxe: bool) -> void:
 	if (not deluxe or store.is_owned(Store.DELUXE_PASS)) and estate.claim_event_reward(day, deluxe):
@@ -1281,22 +1295,48 @@ func save_ownership() -> void:
 		play_sound("reward")
 
 
+func current_event_mode() -> String:
+	if panel == "Frosty Challenge":
+		return "frosty"
+	if panel == "Five-day event board":
+		return "trail_board"
+	return "festival"
+
 func draw_special_event(y: float) -> void:
 	var time := Estate.now()
-	var run := estate.festival(time)
+	var mode := current_event_mode()
+	var run := estate.festival(time, mode)
+	if run.is_empty():
+		caption("This five-day edition has ended.", Vector2(34, y + 40), 18, BODY)
+		button("See rewards", Rect2(34, y + 65, 352, 46), open_panel.bind("5-Day Merge Challenge"))
+		return
 	var cycle: int = run.cycle
 	if festival_shown_cycle != cycle:
 		festival_selected = -1
 		festival_shown_cycle = cycle
-	var theme: int = cycle % Estate.FESTIVAL_THEMES.size()
+	var theme: int = cycle % Estate.FESTIVAL_THEMES.size() if mode == "festival" else 0
+	var art: String = Estate.FESTIVAL_ART[theme]
 	var chain: int = Estate.FESTIVAL_CHAINS[theme]
 	var remaining := maxi(0, (cycle + 1) * Estate.FESTIVAL_SECONDS - time)
-	cover("workshop", Rect2(34, y, 352, 80), Color(.76, .78, .78))
-	picture("customer_%d" % theme, Rect2(39, y + 3, 73, 73))
-	raised_text(Estate.FESTIVAL_THEMES[theme], Vector2(115, y + 30), 20, PAPER, 262)
-	raised_text("%dh %02dm left" % [remaining / 3600, (remaining / 60) % 60], Vector2(115, y + 60), 14, GOLD, 262)
+	var title: String = Estate.FESTIVAL_THEMES[theme] if mode == "festival" else ("Frosty Challenge" if mode == "frosty" else "Five-Day Bakery")
+	cover("festival-" + art, Rect2(34, y, 352, 80), Color(.70, .70, .70), Vector2(.5, .38))
+	picture("festival-%s-%d" % [art, 5], Rect2(39, y + 3, 73, 73))
+	raised_text(title, Vector2(115, y + 30), 20, PAPER, 262)
+	var subtitle := "%dh %02dm left" % [remaining / 3600, (remaining / 60) % 60]
+	if mode == "frosty":
+		subtitle = "%d points · milestones 10 / 25 / 50" % run.score
+	elif mode == "trail_board":
+		var day := estate.event_day(time)
+		subtitle = "Day %d · %d/%d merges" % [day + 1, estate.event_data().counts[day], Estate.EVENT_GOAL]
+	raised_text(subtitle, Vector2(112, y + 60), 14, GOLD, 270)
 	caption("Event energy: %d" % estate.state.event_energy, Vector2(34, y + 103), 16, BODY)
-	caption("Merge or serve orders to earn", Vector2(34, y + 125), 13, BODY)
+	caption("Earn from merges and orders", Vector2(34, y + 125), 12, BODY)
+	if mode == "festival":
+		button("Frosty", Rect2(268, y + 88, 118, 40), open_panel.bind("Frosty Challenge"), true, true)
+	elif mode == "frosty":
+		button("Events", Rect2(268, y + 88, 118, 40), open_panel.bind("Special Events"))
+	else:
+		button("Rewards", Rect2(268, y + 88, 118, 40), open_panel.bind("5-Day Merge Challenge"))
 	for i in range(Estate.FESTIVAL_CELLS):
 		var rect := Rect2(34 + i % 6 * 59, y + 138 + i / 6 * 52, 55, 49)
 		var level: int = run.board[i]
@@ -1304,29 +1344,32 @@ func draw_special_event(y: float) -> void:
 		if level == -2:
 			piece_art({"kind": "generator", "chain": chain, "level": 0, "lock": 0}, rect)
 		elif level >= 0:
-			piece_art(Estate.item(chain,level), rect)
+			picture("festival-%s-%d" % [art, level], rect.grow(-2))
 		actions.append({"rect": rect, "call": select_festival.bind(i, cycle), "festival_slot": i})
-	var claim_ready: bool = int(run.credits) > 0 or run.discovered != run.claimed
-	button("Claim gems", Rect2(34, y + 512, 169, 39), claim_festival, claim_ready, true)
+	if mode == "trail_board":
+		button("Reward trail", Rect2(34, y + 512, 169, 39), open_panel.bind("5-Day Merge Challenge"), true, true)
+	else:
+		button("Claim gems", Rect2(34, y + 512, 169, 39), claim_festival, estate.festival_claim_ready(run, mode), true)
 	button("Remove selected", Rect2(215, y + 512, 171, 39), remove_festival, festival_selected > 0)
-	var hint := status if Time.get_ticks_msec() < status_until else "Tap matching items or drag onto a match."
+	var hint := status if Time.get_ticks_msec() < status_until else ("Solo score challenge · no online leaderboard" if mode == "frosty" else "Tap matching items or drag onto a match.")
 	caption(hint, Vector2(34, y + 574), 12, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
 
 func select_festival(index: int, cycle: int) -> void:
 	var time := Estate.now()
-	var run := estate.festival(time)
-	if int(run.cycle) != cycle:
+	var mode := current_event_mode()
+	var run := estate.festival(time, mode)
+	if run.is_empty() or int(run.cycle) != cycle or index < 0 or index >= Estate.FESTIVAL_CELLS:
 		festival_selected = -1
 		return
 	if index == 0:
-		if estate.festival_generate(time):
+		if estate.festival_generate(time, mode):
 			play_sound("tap")
 		else:
 			notify_player("Event board full. Merge or remove an item.")
 		festival_selected = -1
 		return
 	if festival_selected >= 0 and festival_selected != index:
-		var result := estate.festival_move(festival_selected, index, time)
+		var result := estate.festival_move(festival_selected, index, time, mode)
 		if result == "needs-energy":
 			notify_player("Earn Event Energy from main-board merges and orders.")
 			return
@@ -1337,13 +1380,13 @@ func select_festival(index: int, cycle: int) -> void:
 	festival_selected = index if run.board[index] >= 0 and festival_selected != index else -1
 
 func claim_festival() -> void:
-	var amount := estate.festival_claim(Estate.now())
+	var amount := estate.festival_claim(Estate.now(), current_event_mode())
 	if amount > 0:
 		play_sound("reward")
-		notify_player("+%d festival gems" % amount)
+		notify_player("+%d event gems" % amount)
 
 func remove_festival() -> void:
-	if estate.festival_discard(festival_selected, Estate.now()):
+	if estate.festival_discard(festival_selected, Estate.now(), current_event_mode()):
 		festival_selected = -1
 
 func draw_smiley_exchange(y: float) -> void:
@@ -1360,3 +1403,15 @@ func exchange_smiley(chain: int) -> void:
 	if estate.exchange_smileys(chain):
 		play_sound("reward")
 		notify_player("Item added to your main board.")
+
+func watch_energy_ad() -> void:
+	if ads.is_available() and estate.state.energy < Estate.ENERGY_MAX:
+		ad_reward_action = receive_energy_ad
+		ads.watch()
+
+func receive_energy_ad() -> void:
+	var amount := estate.grant_energy_ad_reward(Estate.now())
+	if amount > 0:
+		play_sound("reward")
+		open_panel("")
+		notify_player("+%d energy" % amount)

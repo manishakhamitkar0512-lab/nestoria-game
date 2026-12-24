@@ -116,6 +116,29 @@ func _initialize() -> void:
 	festival.state.smileys = 5
 	check(festival.exchange_smileys(2) and festival.state.smileys == 0, "Smileys exchange for a main board item")
 	check(not festival.exchange_smileys(2), "Cannot overdraw Smileys")
+	var separate := Estate.new(false)
+	separate.state.event_energy = 20
+	check(separate.festival(time, "trail_board").is_empty(), "Unstarted trail cannot be played")
+	check(separate.start_event(time), "Five-day challenge starts")
+	var trail := separate.festival(time, "trail_board")
+	var frost := separate.festival(time, "frosty")
+	check(trail.board.size() == 42 and frost.board.size() == 42, "Both new challenge boards have 42 cells")
+	check(separate.festival_move(1, 2, time, "trail_board") == "merge", "Trail board merges")
+	check(separate.event_data().counts[0] == 1 and frost.board[1] == 0, "Trail progress counts separately")
+	check(separate.festival_move(1, 2, time, "frosty") == "merge" and frost.score == 1, "Frosty earns points")
+	check(separate.event_data().counts[0] == 1, "Frosty does not inflate trail")
+	frost.score = 25
+	check(separate.festival_claim(time, "frosty") == 9, "Frosty milestones award gems")
+	check(separate.festival_claim(time, "frosty") == 0, "Frosty claims cannot repeat")
+	frost.score = 50
+	var rollover := separate.festival(next_time, "frosty")
+	check(rollover.credits == 12 and rollover.score == 0, "Frosty rollover retains unclaimed rewards")
+	check(separate.festival_claim(next_time, "frosty") == 12, "Frosty rollover claims once")
+	check(separate.festival(time + 5 * 86400, "trail_board").is_empty(), "Expired trail cannot be played")
+	separate.state.energy = 80
+	separate.state.energy_clock = time
+	check(separate.grant_energy_ad_reward(time) == 20 and separate.state.energy == 100, "Earned ad energy capped at maximum")
+	check(separate.grant_energy_ad_reward(time) == 0, "No energy overflow")
 	if not failed:
 		print("Nestoria economy, board, orders, restoration and reward checks passed.")
 	quit(int(failed))
