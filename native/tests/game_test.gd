@@ -54,6 +54,11 @@ func run() -> void:
 		assert(game.textures.has("festival-" + theme))
 		for level in range(6):
 			assert(game.textures.has("festival-%s-%d" % [theme, level]))
+	for theme in Estate.FESTIVAL_ART.slice(Estate.SEASONAL_FIRST_THEME):
+		assert(game.textures.has("festival-" + theme + "-generator"))
+		for level in range(6):
+			var sprite = game.textures["festival-%s-%d" % [theme, level]]
+			assert(sprite is AtlasTexture and sprite.region.size == Vector2(200, 200))
 	game.open_panel("Frosty Challenge")
 	assert(game.panel == "Frosty Challenge")
 	var frost_cycle: int = game.estate.festival(Estate.now(), "frosty").cycle

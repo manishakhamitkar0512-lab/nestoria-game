@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           Godot --headless --editor --import --quit
           for suite in estate progression collection game; do
-            Godot --headless --script "res://tests/${suite}_test.gd"
+            env XDG_DATA_HOME="$(mktemp -d)" Godot --headless --script "res://tests/${suite}_test.gd"
           done
       - name: Export unsigned Xcode project
         working-directory: native

@@ -27,11 +27,17 @@ const GOALS = [10, 75, 300]
 const PERIOD_REWARDS = [3, 12, 35]
 const FESTIVAL_SECONDS = 2 * 86400
 const FESTIVAL_CELLS = 42
-const FESTIVAL_THEMES = ["Snowberry Bakery", "Starlight Workshop", "Seaglass Regatta"]
-const FESTIVAL_ART = ["bakery", "sky", "harbour"]
+const FESTIVAL_THEMES = ["Snowberry Bakery", "Starlight Workshop", "Seaglass Regatta", "January Kite Festival", "Ganesh Celebration", "Dussehra Garland Fair"]
+const FESTIVAL_ART = ["bakery", "sky", "harbour", "kites", "modaks", "garlands"]
+const SEASONAL_FIRST_THEME = 3
+const SEASONAL_ITEMS = [
+	["Kite-string spool", "Kite-making supplies", "Paper kite", "Decorated kite", "Festival kite", "Kite trophy"],
+	["Modak", "Pair of modaks", "Modak plate", "Festive modak tray", "Offering basket", "Golden offering tray"],
+	["Marigold bloom", "Marigold pair", "Marigold strand", "Flower toran", "Decorated floral arch", "Victory flower arch"],
+]
 const FROSTY_TARGETS = [10, 25, 50]
 const FROSTY_REWARDS = [3, 6, 12]
-const FESTIVAL_CHAINS = [0, 2, 3]
+const FESTIVAL_CHAINS = [0, 2, 3, 3, 0, 2]
 const EVENT_DAYS = 5
 const EVENT_GOAL = 10
 const EVENT_GEMS = 3
@@ -676,6 +682,28 @@ func collect_pack_energy(time: int) -> int:
 # Separate event board; main board and its five-day trail remain unchanged.
 func festival_cycle(time: int) -> int:
 	return maxi(0, time / FESTIVAL_SECONDS)
+
+# Seasonal editions alternate with the regular 48-hour rotation. Dates are
+# seasonal windows, not assertions about the exact movable religious holidays.
+# The cycle start (India standard time) keeps a board's theme stable across
+# midnight, month boundaries, device time zones, and a save/reopen.
+static func festival_theme(cycle: int, mode := "festival") -> int:
+	if mode != "festival":
+		return 0
+	var ordinary := posmod(cycle, SEASONAL_FIRST_THEME)
+	if cycle < 0 or cycle % 2 != 0:
+		return ordinary
+	var date := Time.get_date_dict_from_unix_time(cycle * FESTIVAL_SECONDS + 19800)
+	match int(date.month):
+		1: return 3
+		8, 9: return 4
+		10: return 5
+	return ordinary
+
+static func festival_item_name(theme: int, level: int) -> String:
+	if theme >= SEASONAL_FIRST_THEME and theme < FESTIVAL_THEMES.size() and level >= 0 and level < 6:
+		return SEASONAL_ITEMS[theme - SEASONAL_FIRST_THEME][level]
+	return ""
 
 func festival(time: int, mode := "festival") -> Dictionary:
 	if mode not in ["festival", "frosty", "trail_board"]:

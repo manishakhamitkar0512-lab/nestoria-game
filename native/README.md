@@ -1,6 +1,6 @@
 # Nestoria · The House of Little Dreams
 
-Open this directory as a Godot 4.7.2 project. The repository root retains the earlier browser prototype. The Godot app uses its own save format and progresses through three illustrated story scenes, five merge chains, eight restoration milestones and recurring orders.
+Open this directory as a Godot 4.8 stable project. The repository root retains the earlier browser prototype. The Godot app uses its own save format and progresses through three illustrated story scenes, five merge chains, eight restoration milestones and recurring orders.
 
 ## Automated checks
 
@@ -10,6 +10,7 @@ Run from this directory.
 godot --headless --editor --import --quit
 godot --headless --script res://tests/estate_test.gd
 godot --headless --script res://tests/progression_test.gd
+godot --headless --script res://tests/collection_test.gd
 XDG_DATA_HOME="$(mktemp -d)" godot --headless --script res://tests/game_test.gd
 ```
 
@@ -44,9 +45,13 @@ Native builds can use the Poing Studios Godot AdMob plugin (GDScript v5). Instal
 
 The Main Menu now includes Special Events and Smiley Exchange. Special Events uses a separate 6×7 board and rotates across Snowberry Bakery, Starlight Workshop and Seaglass Regatta every 48 hours. Merge items on the main board or fulfill orders to earn Event Energy; event-board merges consume only Event Energy. Earn gems by discovering higher-level items, including unclaimed discoveries carried into the next rotation. Orders also grant Smileys, exchangeable for level-two items on the main board. Existing saves default to zero of both currencies. The five-day challenge now also has a dedicated 42-cell playable board; its merges advance the active daily reward goal. The original main-board progress and store-gated Deluxe rewards remain supported. Frosty Challenge is a separate 48-hour solo score challenge with milestone rewards and carryover. It is intentionally not represented as online competition.
 
-The native project now imports 21 existing original illustrated festival props and character backgrounds from the phaser-game directory. Indian seasonal festival-specific art and competitive online events still require implementation.
+The native project now imports 21 existing original illustrated festival props and character backgrounds from the phaser-game directory. The original 21-asset seasonal atlas adds January Kite Festival, Ganesh Celebration and Dussehra Garland Fair. Each has its own generator artwork, six distinct merge items, title and selection labels. During January, August–September and October respectively, these seasonal editions alternate with ordinary 48-hour boards. These are game season windows, not exact dates for movable religious holidays. The existing save, currency, rollover and reward systems remain compatible. Competitive online events are not implemented.
 
 Validation on Godot 4.8 Linux: run the four headless suites (estate, progression, collection, game) before export. iOS signing, device acceptance, store sandbox products, and matching export templates still need to be configured. No paid functionality is simulated. The Energy panel is shown when a generator is tapped without energy, and awards up to 25 energy only after the real rewarded-ad callback. Ads are disabled until a configured SDK is available.
+
+## Native CI verification on GitHub
+
+A separate public-repository Linux workflow imports and runs all four suites in an isolated save directory. Its Android debug job attempts a Gradle export with matching Godot 4.8 templates, JDK 21, Android SDK and a temporary test keystore. The debug APK is not a store release and does not demonstrate a working store purchase. The workflow does not publish packages or use paid runners.
 
 ## iOS compile verification on GitHub
 

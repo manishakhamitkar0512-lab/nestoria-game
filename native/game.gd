@@ -103,10 +103,11 @@ func _ready() -> void:
 	ui_font = bold
 	for path in ["island", "island_restored", "workshop", "story0", "story1", "story2", "pack_art", "frost_parcel"]:
 		load_art(path)
-	for theme in Estate.FESTIVAL_ART:
+	for theme in Estate.FESTIVAL_ART.slice(0, Estate.SEASONAL_FIRST_THEME):
 		load_art("festival-" + theme)
 		for level in range(6):
 			load_art("festival-%s-%d" % [theme, level])
+	load_seasonal_art()
 	for index in range(REPAIR_ART.size()):
 		load_art("repair_%d" % index)
 	for index in range(CUSTOMER_COUNT):
@@ -136,6 +137,29 @@ func load_art(name: String) -> void:
 	var path := "res://art/%s.%s" % [name, extension]
 	if ResourceLoader.exists(path):
 		textures[name] = load(path)
+
+# One original illustrated atlas: seven tiles across, three seasonal editions.
+# Tile zero in each row is its generator; six more tiles are merge levels.
+func load_seasonal_art() -> void:
+	var path := "res://art/festival-seasonal.webp"
+	if not ResourceLoader.exists(path):
+		return
+	var sheet: Texture2D = load(path)
+	var tile_size := sheet.get_size() / Vector2(7, 3)
+	for row in range(Estate.SEASONAL_ITEMS.size()):
+		var theme: String = Estate.FESTIVAL_ART[Estate.SEASONAL_FIRST_THEME + row]
+		var banner := AtlasTexture.new()
+		banner.atlas = sheet
+		banner.region = Rect2(0, row * tile_size.y, sheet.get_width(), tile_size.y)
+		banner.filter_clip = true
+		textures["festival-" + theme] = banner
+		for col in range(7):
+			var region := AtlasTexture.new()
+			region.atlas = sheet
+			region.region = Rect2(Vector2(col, row) * tile_size, tile_size)
+			region.filter_clip = true
+			var key := "festival-" + theme + "-generator" if col == 0 else "festival-%s-%d" % [theme, col - 1]
+			textures[key] = region
 
 func _resume_music() -> void:
 	if DisplayServer.get_name() != "headless" and estate.state.sound and music.stream != null:
@@ -1313,13 +1337,19 @@ func draw_special_event(y: float) -> void:
 	var cycle: int = run.cycle
 	if festival_shown_cycle != cycle:
 		festival_selected = -1
+		festival_pressed = -1
 		festival_shown_cycle = cycle
-	var theme: int = cycle % Estate.FESTIVAL_THEMES.size() if mode == "festival" else 0
+	var theme: int = Estate.festival_theme(cycle, mode)
 	var art: String = Estate.FESTIVAL_ART[theme]
 	var chain: int = Estate.FESTIVAL_CHAINS[theme]
 	var remaining := maxi(0, (cycle + 1) * Estate.FESTIVAL_SECONDS - time)
 	var title: String = Estate.FESTIVAL_THEMES[theme] if mode == "festival" else ("Frosty Challenge" if mode == "frosty" else "Five-Day Bakery")
-	cover("festival-" + art, Rect2(34, y, 352, 80), Color(.70, .70, .70), Vector2(.5, .38))
+	var header_rect := Rect2(34, y, 352, 80)
+	if theme >= Estate.SEASONAL_FIRST_THEME:
+		finish_surface(header_rect, [Color("#486b9d"), Color("#a56b39"), Color("#92604b")][theme - Estate.SEASONAL_FIRST_THEME], BRASS)
+		cover("festival-" + art, header_rect.grow(-2), Color(.38, .38, .38, .42), Vector2(.5, .50))
+	else:
+		cover("festival-" + art, header_rect, Color(.70, .70, .70), Vector2(.5, .38))
 	picture("festival-%s-%d" % [art, 5], Rect2(39, y + 3, 73, 73))
 	raised_text(title, Vector2(115, y + 30), 20, PAPER, 262)
 	var subtitle := "%dh %02dm left" % [remaining / 3600, (remaining / 60) % 60]
@@ -1342,7 +1372,11 @@ func draw_special_event(y: float) -> void:
 		var level: int = run.board[i]
 		finish_surface(rect, TEAL if i == festival_selected else Color("#8798bd"), GOLD if i == festival_selected else BRASS, false)
 		if level == -2:
-			piece_art({"kind": "generator", "chain": chain, "level": 0, "lock": 0}, rect)
+			var generator_art := "festival-" + art + "-generator"
+			if textures.has(generator_art):
+				picture(generator_art, rect.grow(-2))
+			else:
+				piece_art({"kind": "generator", "chain": chain, "level": 0, "lock": 0}, rect)
 		elif level >= 0:
 			picture("festival-%s-%d" % [art, level], rect.grow(-2))
 		actions.append({"rect": rect, "call": select_festival.bind(i, cycle), "festival_slot": i})
@@ -1352,6 +1386,9 @@ func draw_special_event(y: float) -> void:
 		button("Claim gems", Rect2(34, y + 512, 169, 39), claim_festival, estate.festival_claim_ready(run, mode), true)
 	button("Remove selected", Rect2(215, y + 512, 171, 39), remove_festival, festival_selected > 0)
 	var hint := status if Time.get_ticks_msec() < status_until else ("Solo score challenge · no online leaderboard" if mode == "frosty" else "Tap matching items or drag onto a match.")
+	if festival_selected > 0 and theme >= Estate.SEASONAL_FIRST_THEME and run.board[festival_selected] >= 0:
+		var selected_level: int = run.board[festival_selected]
+		hint = "Lv. %d · %s" % [selected_level + 1, Estate.festival_item_name(theme, selected_level)]
 	caption(hint, Vector2(34, y + 574), 12, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
 
 func select_festival(index: int, cycle: int) -> void:
@@ -1375,6 +1412,10 @@ func select_festival(index: int, cycle: int) -> void:
 			return
 		if result != "":
 			play_sound("merge" if result == "merge" else "tap")
+			if result == "merge":
+				var item_name := Estate.festival_item_name(Estate.festival_theme(cycle, mode), run.board[index])
+				if not item_name.is_empty():
+					notify_player("Discovered: " + item_name)
 			festival_selected = -1
 			return
 	festival_selected = index if run.board[index] >= 0 and festival_selected != index else -1

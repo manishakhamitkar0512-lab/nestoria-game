@@ -139,6 +139,31 @@ func _initialize() -> void:
 	separate.state.energy_clock = time
 	check(separate.grant_energy_ad_reward(time) == 20 and separate.state.energy == 100, "Earned ad energy capped at maximum")
 	check(separate.grant_energy_ad_reward(time) == 0, "No energy overflow")
+	# Check fixed seasonal windows without depending on the machine's actual date.
+	var seasons := [[1, 3], [8, 4], [9, 4], [10, 5]]
+	for season in seasons:
+		var stamp := int(Time.get_unix_time_from_datetime_dict({"year": 2027, "month": season[0], "day": 10, "hour": 12}))
+		var seasonal_cycle := separate.festival_cycle(stamp)
+		seasonal_cycle -= seasonal_cycle % 2
+		check(Estate.festival_theme(seasonal_cycle) == season[1], "Seasonal theme matches its window")
+		check(Estate.festival_theme(seasonal_cycle + 1) < Estate.SEASONAL_FIRST_THEME, "Seasonal boards alternate with ordinary events")
+		check(Estate.festival_theme(seasonal_cycle, "frosty") == 0, "Frosty keeps its own theme")
+		for level in range(6):
+			check(not Estate.festival_item_name(season[1], level).is_empty(), "Every seasonal item has a unique display chain")
+	var winter_time := int(Time.get_unix_time_from_datetime_dict({"year": 2027, "month": 1, "day": 10, "hour": 12}))
+	var winter_cycle := separate.festival_cycle(winter_time)
+	winter_cycle -= winter_cycle % 2
+	var winter_start := winter_cycle * Estate.FESTIVAL_SECONDS
+	var seasonal := Estate.new(false)
+	seasonal.state.event_energy = 8
+	var january_board := seasonal.festival(winter_start)
+	check(Estate.festival_theme(january_board.cycle) == 3, "January kite board is selected")
+	check(seasonal.festival_generate(winter_start), "New themed board generator works")
+	check(seasonal.festival_move(1, 2, winter_start) == "merge" and seasonal.state.event_energy == 7, "Seasonal merge spends one event energy")
+	check(seasonal.festival(winter_start + Estate.FESTIVAL_SECONDS - 1).board == january_board.board, "Theme and pieces persist until rollover")
+	var ordinary_board := seasonal.festival(winter_start + Estate.FESTIVAL_SECONDS)
+	check(ordinary_board.credits == 1 and Estate.festival_theme(ordinary_board.cycle) < 3, "Next edition carries unclaimed seasonal gems")
+	check(seasonal.festival_claim(winter_start + Estate.FESTIVAL_SECONDS) == 1, "Seasonal rollover pays rewards exactly once")
 	if not failed:
 		print("Nestoria economy, board, orders, restoration and reward checks passed.")
 	quit(int(failed))

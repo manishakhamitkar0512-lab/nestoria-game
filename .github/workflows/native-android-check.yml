@@ -1,0 +1,84 @@
+name: Native Godot tests and Android debug check
+on:
+  push:
+    branches: [native-challenges]
+    paths: ['native/**', '.github/workflows/native-android-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-android-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.8 Linux
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          ln -s "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Import and run isolated native suites
+        working-directory: native
+        run: |
+          set -euo pipefail
+          godot --headless --editor --import --quit
+          for suite in estate progression collection game; do
+            timeout 120 env XDG_DATA_HOME="$(mktemp -d)" godot --headless --script "res://tests/${suite}_test.gd"
+          done
+  android-debug:
+    if: ${{ !github.event.repository.private }}
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install SDK and Godot export templates
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.1.0"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          ln -s "$RUNNER_TEMP/godot/Godot_v4.8-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/templates"
+          dest="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$dest"
+          cp "$RUNNER_TEMP/templates/templates/android_source.zip" "$dest/"
+          cp "$RUNNER_TEMP/templates/templates/android_"*.apk "$dest/"
+          keytool -genkeypair -keyalg RSA -keysize 2048 \
+            -keystore "$RUNNER_TEMP/nestoria-debug.jks" -storepass android \
+            -keypass android -alias androiddebugkey -dname "CN=Nestoria CI, O=Debug, C=IN" -validity 3650
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/nestoria-debug.jks"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+      - name: Native Android debug export
+        working-directory: native
+        run: |
+          set -euo pipefail
+          test -f addons/GodotGooglePlayBilling/bin/debug/GodotGooglePlayBilling-debug.aar
+          godot --headless --editor --import --quit
+          mkdir -p exports
+          godot --headless --install-android-build-template --export-debug Android exports/Nestoria-Android-Debug.apk
+          test -s exports/Nestoria-Android-Debug.apk
+          echo "Debug APK compiled; no distribution signing, publication or billing is performed."
