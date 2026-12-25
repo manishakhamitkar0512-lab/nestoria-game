@@ -12,6 +12,8 @@ var pending: Dictionary = {}
 var busy := false
 var restoring := false
 var platform_store: Object
+var storekit2 := false
+var requested_product := ""
 
 var owned: bool:
 	get: return is_owned(PRODUCT)
@@ -47,17 +49,95 @@ func _ready() -> void:
 		platform_store.connect("on_purchase_updated", _android_updated)
 		platform_store.connect("acknowledge_purchase_response", _android_acknowledged)
 		platform_store.startConnection()
+	elif Engine.has_singleton("IOSInAppPurchase"):
+		platform_store = Engine.get_singleton("IOSInAppPurchase")
+		storekit2 = true
+		platform_store.connect("response", _queue_storekit2_response)
+		if platform_store.request("setAutoFinish", {"autoFinish": false}) != OK:
+			platform_store = null
+			storekit2 = false
+			store_message.emit("App Store setup unavailable.")
+			return
+		platform_store.request("startUpdateTask", {})
+		platform_store.request("products", {"productIDs": PRODUCTS.duplicate()})
+		platform_store.request("proceedUnfinishedTransactions", {})
+		platform_store.request("purchasedProducts", {})
 	elif Engine.has_singleton("InAppStore"):
 		platform_store = Engine.get_singleton("InAppStore")
 		platform_store.set_auto_finish_transaction(false)
 		platform_store.request_product_info({"product_ids": PackedStringArray(PRODUCTS)})
 
 func _process(_delta: float) -> void:
-	if not Engine.has_singleton("InAppStore") or platform_store == null:
+	if storekit2 or not Engine.has_singleton("InAppStore") or platform_store == null:
 		return
 	while platform_store.get_pending_event_count() > 0:
 		var event: Dictionary = platform_store.pop_pending_event()
 		_handle_ios_event(event)
+
+# StoreKit 2 plugin 0.5.0 verifies StoreKit transactions natively.
+# Defer callbacks to the game thread; do not log transaction receipts.
+func _queue_storekit2_response(response_name: String, data: Dictionary) -> void:
+	_handle_storekit2_response.call_deferred(response_name, data.duplicate(true))
+
+func _handle_storekit2_response(response_name: String, data: Dictionary) -> void:
+	var result: String = data.get("result", "")
+	match response_name:
+		"products":
+			if result != "success":
+				catalog.clear()
+				return
+			catalog.clear()
+			for entry in data.get("products", []):
+				var key: String = entry.get("id", "")
+				if key in PRODUCTS and not str(entry.get("displayPrice", "")).is_empty():
+					catalog[key] = {"price": str(entry.displayPrice)}
+		"purchase":
+			var product: String = data.get("productID", requested_product)
+			var transaction_id: String = str(data.get("transactionID", ""))
+			if product not in PRODUCTS:
+				return
+			if product == requested_product:
+				requested_product = ""
+				busy = false
+			match result:
+				"success":
+					# Never grant on a missing transaction ID or product ID.
+					if transaction_id.is_empty() or data.get("productID", "") != product:
+						store_message.emit("App Store confirmation is incomplete.")
+						return
+					pending.erase(product)
+					_set_owned(product, str(data.get("revocationDate", "")).is_empty())
+					# Non-consumable ownership is idempotent and saves synchronously.
+					if platform_store != null and storekit2:
+						platform_store.request("finishTransaction", {"transactionID": transaction_id})
+				"pending", "progress":
+					pending[product] = true
+					store_message.emit("Waiting for App Store approval.")
+				"userCancelled", "cancelled", "canceled":
+					# A cancelled checkout is not a purchase.
+					pass
+				_:
+					store_message.emit("The App Store did not complete the purchase.")
+		"purchasedProducts":
+			restoring = false
+			# A successful complete snapshot may revoke previously owned products.
+			if result == "success" and data.get("productIDs") is Array:
+				var owned_ids: Array = data.productIDs
+				for key in PRODUCTS:
+					_set_owned(key, key in owned_ids)
+					if key in owned_ids:
+						pending.erase(key)
+			else:
+				store_message.emit("The App Store could not check purchases.")
+		"appStoreSync":
+			if result == "success" and platform_store != null and storekit2:
+				restoring = platform_store.request("purchasedProducts", {}) == OK
+			else:
+				restoring = false
+				store_message.emit("The App Store could not restore purchases.")
+		"finishTransaction":
+			if result != "success":
+				store_message.emit("The App Store will retry purchase confirmation.")
 
 func _handle_ios_event(event: Dictionary) -> void:
 	var result: String = event.get("result", "")
@@ -112,6 +192,12 @@ func buy(product := PRODUCT) -> void:
 				restore()
 			else:
 				store_message.emit("Google Play could not start the purchase.")
+	elif storekit2:
+		requested_product = product
+		if platform_store.request("purchase", {"productID": product}) != OK:
+			requested_product = ""
+			busy = false
+			store_message.emit("The App Store could not start the purchase.")
 	elif platform_store.purchase({"product_id": product}) != OK:
 		busy = false
 		store_message.emit("The App Store could not start the purchase.")
@@ -124,6 +210,11 @@ func restore() -> void:
 			platform_store.queryPurchases("inapp", false)
 		else:
 			platform_store.startConnection()
+	elif storekit2:
+		if not restoring:
+			restoring = platform_store.request("appStoreSync", {}) == OK
+			if not restoring:
+				store_message.emit("The App Store could not start purchase restoration.")
 	elif not restoring:
 		restoring = platform_store.restore_purchases() == OK
 		if not restoring:
@@ -132,6 +223,10 @@ func restore() -> void:
 func refresh_after_resume() -> void:
 	if OS.get_name() == "Android" and platform_store != null and not busy:
 		restore()
+	elif storekit2 and platform_store != null and not busy and not restoring:
+		platform_store.request("products", {"productIDs": PRODUCTS.duplicate()})
+		platform_store.request("proceedUnfinishedTransactions", {})
+		platform_store.request("purchasedProducts", {})
 
 func _android_connected() -> void:
 	platform_store.queryProductDetails(PackedStringArray(PRODUCTS), "inapp")
@@ -211,3 +306,4 @@ func _set_owned(product: String, value: bool) -> void:
 	if value != is_owned(product):
 		ownership[product] = value
 		ownership_changed.emit()
+

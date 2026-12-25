@@ -85,3 +85,16 @@ jobs:
           godot --headless --install-android-build-template --export-debug Android exports/Nestoria-Android-Debug.apk
           test -s exports/Nestoria-Android-Debug.apk
           echo "Debug APK compiled; no distribution signing, publication or billing is performed."
+
+      - name: Verify debug APK signature
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          "$sdk_root/build-tools/36.1.0/apksigner" verify --print-certs native/exports/Nestoria-Android-Debug.apk
+      - name: Retain installable Android debug APK for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nestoria-Android-Debug
+          path: native/exports/Nestoria-Android-Debug.apk
+          if-no-files-found: error
+          retention-days: 3
