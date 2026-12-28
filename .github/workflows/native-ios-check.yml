@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
-          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_macos.universal.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --location --retry 3 "$base/Godot_v4.8-stable_macos.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
           echo "$RUNNER_TEMP/godot/Godot.app/Contents/MacOS" >> "$GITHUB_PATH"
           curl --fail --location --retry 3 "$base/Godot_v4.8-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
