@@ -49,6 +49,8 @@ const SAVE = "user://estate-v1.json"
 var state: Dictionary
 var persistent: bool
 var held_bubble := -1
+# Session-only undo: layout changes only. No economic action can be reversed.
+var last_layout_move: Dictionary = {}
 var pack_random := RandomNumberGenerator.new()
 
 func _init(save_to_disk := true):
@@ -230,6 +232,7 @@ static func fresh() -> Dictionary:
 		"collection": Collection.fresh(), "sound": true, "order_ids": [0, 1, 2], "next_order": 3}
 
 func save() -> void:
+	last_layout_move.clear()
 	if not persistent:
 		return
 	var temp = SAVE + ".tmp"
@@ -334,9 +337,7 @@ func move(from: int, to: int) -> String:
 	if source == null or source.lock != 0 or source.kind == "bubble":
 		return ""
 	if target == null:
-		state.board[to] = source
-		state.board[from] = null
-		save()
+		record_layout_move(from, to)
 		return "move"
 	if source.kind != "item" or target.kind != "item":
 		return ""
@@ -344,9 +345,7 @@ func move(from: int, to: int) -> String:
 	if not matching or source.level >= CHAINS[source.chain].size() - 1:
 		if matching or target.lock != 0:
 			return ""
-		state.board[from] = target
-		state.board[to] = source
-		save()
+		record_layout_move(from, to)
 		return "swap"
 	state.board[to] = item(source.chain, int(source.level) + 1)
 	state.board[from] = null
@@ -365,6 +364,32 @@ func move(from: int, to: int) -> String:
 		spawn_bubble(to, time)
 	save()
 	return "merge"
+
+# A one-step move/swap undo deliberately excludes merges, orders, spending,
+# generator taps and any later saved mutation. It never recreates rewards.
+func record_layout_move(source: int, target: int) -> void:
+	var previous_source = state.board[source]
+	var previous_target = state.board[target]
+	state.board[source] = previous_target
+	state.board[target] = previous_source
+	save()
+	last_layout_move = {"source": source, "target": target, "at_source": previous_target.duplicate(true) if previous_target != null else null, "at_target": previous_source.duplicate(true)}
+
+func can_undo_move() -> bool:
+	if last_layout_move.is_empty():
+		return false
+	return state.board[last_layout_move.source] == last_layout_move.at_source and state.board[last_layout_move.target] == last_layout_move.at_target
+
+func undo_move() -> bool:
+	if not can_undo_move():
+		return false
+	var source: int = last_layout_move.source
+	var target: int = last_layout_move.target
+	var piece = state.board[source]
+	state.board[source] = state.board[target]
+	state.board[target] = piece
+	save()
+	return true
 
 func spawn_bubble(index: int, time: int) -> bool:
 	var free := empty_near(index)
@@ -845,3 +870,4 @@ func grant_energy_ad_reward(time: int) -> int:
 		state.energy_clock = time
 	save()
 	return amount
+

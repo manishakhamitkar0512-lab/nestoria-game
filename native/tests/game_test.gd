@@ -21,6 +21,12 @@ func run() -> void:
 		game.advance_scene()
 	assert(game.panel == "" and game.estate.state.seen == 1)
 	assert(game.opening_hint().cells == [22, 23])
+	# User-facing undo returns the board to the same opening tutorial state.
+	var layout_before: Array = game.estate.state.board.duplicate(true)
+	assert(game.estate.move(22, game.estate.empty_near(22)) == "move")
+	assert(game.estate.can_undo_move())
+	game.undo_board_move()
+	assert(game.estate.state.board == layout_before and not game.estate.can_undo_move())
 	for board_height in [531.0, 590.0, 740.0]:
 		game.board = Rect2(6, 180, 408, board_height)
 		for index in range(Estate.CAPACITY):
@@ -41,6 +47,14 @@ func run() -> void:
 	assert(game.opening_hint().get("serve", false))
 	game.fulfill(0)
 	assert(game.opening_hint().is_empty() and game.order_receipts[0].opening)
+	game.selected = 1
+	game.open_panel("Item")
+	game.open_panel("Merge chain")
+	assert(game.panel == "Merge chain")
+	await process_frame
+	await process_frame
+	game.open_panel("")
+	game.selected = -1
 	game.open_panel("Special Events")
 	assert(game.panel == "Special Events")
 	await process_frame
@@ -205,4 +219,5 @@ func run() -> void:
 	assert(reopened.state.board == recovered.state.board)
 	print("Nestoria drag input, board geometry, scenes, artwork and save recovery checks passed.")
 	quit()
+
 

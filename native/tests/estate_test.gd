@@ -36,6 +36,19 @@ func _initialize() -> void:
 	check(estate.spawn(1, time + 242) and estate.state.energy == 96, "Tier-two generator must consume one energy")
 	check(estate.restore(), "Restoration should consume Snow Stars")
 	check(estate.state.restored == 1 and estate.state.snow_stars == 0, "First repair must consume ten stars")
+	var undo := Estate.new(false)
+	var before_layout: Array = undo.state.board.duplicate(true)
+	var empty := undo.empty_near(22)
+	check(undo.move(22, empty) == "move" and undo.can_undo_move(), "Move is eligible for one-step undo")
+	check(undo.undo_move() and undo.state.board == before_layout, "Undo restores the exact layout")
+	check(not undo.undo_move(), "Undo cannot be repeated")
+	undo.state.board[22] = Estate.item(1)
+	before_layout = undo.state.board.duplicate(true)
+	check(undo.move(22, 23) == "swap" and undo.undo_move() and undo.state.board == before_layout, "Undo restores both swapped items")
+	check(undo.move(22, empty) == "move" and undo.spawn(1, time), "Generator tap after move succeeds")
+	check(not undo.can_undo_move(), "Generator tap invalidates undo without refunding spent energy")
+	var merge_undo := Estate.new(false)
+	check(merge_undo.move(22, 23) == "merge" and not merge_undo.undo_move(), "Merge rewards cannot be duplicated by undo")
 	var blueprint := Estate.new(false)
 	blueprint.state.board[17] = Estate.item(0)
 	blueprint.state.board[0] = Estate.item(0)
@@ -167,4 +180,5 @@ func _initialize() -> void:
 	if not failed:
 		print("Nestoria economy, board, orders, restoration and reward checks passed.")
 	quit(int(failed))
+
 

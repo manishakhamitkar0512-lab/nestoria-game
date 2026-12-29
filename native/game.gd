@@ -19,7 +19,7 @@ const PANEL_HEIGHTS = {
 	"Weekly challenge": 432, "Monthly challenge": 432, "Energy": 445,
 	"Daily reward": 452, "Achievements": 452, "Bonus reward": 464,
 	"Bonus bubble": 408, "Discard item": 190, "Settings": 145,
-	"Item": 540, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
+	"Item": 596, "Merge chain": 455, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
 	"Island": 610, "Storage": 570,
 	"Card Album": 612, "Card Packs": 630, "Pack Odds": 625, "Pack Opened": 612,
 	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465, "Frosty Challenge": 680, "Five-day event board": 680,
@@ -482,7 +482,9 @@ func draw_footer(height: float) -> void:
 			detail = "Tap the bakery oven for supplies. Fill an order above."
 		else:
 			detail = "Tap a generator for supplies. Drag matching items together."
-	caption(detail, Vector2(12, top + 29), 12, BODY, 396, HORIZONTAL_ALIGNMENT_CENTER)
+	caption(detail, Vector2(12, top + 29), 12, BODY, 312 if estate.can_undo_move() else 396, HORIZONTAL_ALIGNMENT_CENTER)
+	if estate.can_undo_move():
+		button("Undo", Rect2(332, top + 7, 72, 34), undo_board_move)
 	var labels := ["Menu", "Island", "Storage"]
 	for index in range(labels.size()):
 		button(labels[index], Rect2(8 + 102 * index, top + 56, 98, 37),
@@ -581,6 +583,8 @@ func draw_overlay(height: float) -> void:
 			draw_bubble(y)
 		"Item":
 			draw_item(y)
+		"Merge chain":
+			draw_merge_chain(y)
 		"Discard item":
 			caption("Remove this item permanently?", Vector2(34, y + 30), 17)
 			button("Discard", Rect2(34, y + 48, 165, 46), manage.bind("discard"))
@@ -1044,6 +1048,7 @@ func draw_item(y: float) -> void:
 		draw_bubble(y)
 		return
 	if piece.kind == "generator":
+		button("View merge chain", Rect2(34, y + 444, 352, 46), open_panel.bind("Merge chain"))
 		var time := Estate.now()
 		var waiting: int = estate.generator_wait(piece, time)
 		caption("Tier %d  ·  1 energy per use" % (piece.level + 1), Vector2(34, y + 179), 15)
@@ -1064,6 +1069,7 @@ func draw_item(y: float) -> void:
 			var cost := 160 * (int(piece.level) + 1)
 			button("Upgrade for %d coins" % cost, Rect2(34, y + 336, 352, 46), manage.bind("upgrade"), estate.state.coins >= cost, true)
 		return
+	button("View merge chain", Rect2(34, y + 444, 352, 46), open_panel.bind("Merge chain"))
 	caption("Level %d" % (int(piece.level) + 1), Vector2(34, y + 179), 15)
 	piece_art({"kind": "generator", "chain": piece.chain, "level": 0, "lock": 0}, Rect2(34, y + 190, 46, 46))
 	caption("Source generator", Vector2(88, y + 208), 12, BODY)
@@ -1081,6 +1087,25 @@ func draw_item(y: float) -> void:
 	button("Store", Rect2(34, y + 280, 352, 46), manage.bind("store"), estate.state.storage.size() < estate.state.storage_slots, true)
 	button("Sell for %d coins" % (2 * (1 << int(piece.level))), Rect2(34, y + 335, 352, 46), manage.bind("sell"))
 	button("Discard", Rect2(34, y + 390, 352, 46), open_panel.bind("Discard item"))
+
+func draw_merge_chain(y: float) -> void:
+	if not estate.valid(selected) or estate.state.board[selected] == null:
+		return
+	var piece: Dictionary = estate.state.board[selected]
+	var chain: int = piece.chain
+	caption("From: " + Estate.GENERATORS[chain], Vector2(34, y + 20), 16, BODY, 352)
+	for level in range(Estate.CHAINS[chain].size()):
+		var rect := Rect2(34 + level % 3 * 119, y + 34 + level / 3 * 126, 112, 119)
+		var current: bool = piece.kind == "item" and piece.level == level
+		finish_surface(rect, Color("#efe0b6"), GOLD if current else BRASS, current)
+		piece_art(Estate.item(chain, level), Rect2(rect.position + Vector2(21, 4), Vector2(70, 70)))
+		caption("Lv. %d" % (level + 1), rect.position + Vector2(0, 83), 11, BODY, 112, HORIZONTAL_ALIGNMENT_CENTER)
+		var name := TextParagraph.new()
+		name.width = 104
+		name.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name.add_string(Estate.CHAINS[chain][level], ui_font, 12)
+		name.draw(get_canvas_item(), rect.position + Vector2(4, 86), BODY)
+	button("Back to item", Rect2(34, y + 298, 352, 46), open_panel.bind("Item"))
 
 func draw_scene(height: float) -> void:
 	var target := Rect2(0, 0, 420, height)
@@ -1227,6 +1252,12 @@ func manage(action: String) -> void:
 		if action != "upgrade":
 			selected = -1
 			open_panel("")
+
+func undo_board_move() -> void:
+	if estate.undo_move():
+		selected = -1
+		play_sound("tap")
+		notify_player("Move undone.")
 
 func retrieve(index: int) -> void:
 	if estate.withdraw(index):
@@ -1456,3 +1487,4 @@ func receive_energy_ad() -> void:
 		play_sound("reward")
 		open_panel("")
 		notify_player("+%d energy" % amount)
+

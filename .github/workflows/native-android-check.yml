@@ -1,7 +1,7 @@
 name: Native Godot tests and Android debug check
 on:
   push:
-    branches: [native-challenges]
+    branches: [native-challenges, native-audit-20261230]
     paths: ['native/**', '.github/workflows/native-android-check.yml']
   workflow_dispatch:
 permissions:
@@ -98,3 +98,4 @@ jobs:
           path: native/exports/Nestoria-Android-Debug.apk
           if-no-files-found: error
           retention-days: 3
+

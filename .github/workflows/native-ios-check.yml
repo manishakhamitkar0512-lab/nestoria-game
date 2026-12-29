@@ -1,7 +1,7 @@
 name: Native Godot iOS compile check (unsigned)
 on:
   push:
-    branches: [native-challenges]
+    branches: [native-challenges, native-audit-20261230]
     paths: ['native/**', '.github/workflows/native-ios-check.yml']
   workflow_dispatch:
 permissions:
@@ -75,12 +75,12 @@ jobs:
           api=https://api.github.com/repos/hrk4649/godot_ios_plugin_iap/releases/tags/0.5.0
           curl --fail --location --retry 3 "$api" -o "$RUNNER_TEMP/iap-release.json"
           python3 - <<'PYTHON'
-          import json, pathlib, os, re, urllib.request, hashlib
+          import json, pathlib, os, urllib.request, hashlib
           temp=pathlib.Path(os.environ["RUNNER_TEMP"])
           release=json.loads((temp/"iap-release.json").read_text())
           assert release["tag_name"]=="0.5.0" and not release["draft"]
-          asset=next(a for a in release["assets"] if a["name"]=="ios-in-app-purchase.zip")
-          assert re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest") or ""), "No published SHA-256 digest"
+          asset=next(a for a in release["assets"] if a["name"]=="ios-in-app-purchase-v0.5.0.zip")
+          assert asset.get("digest") == "sha256:799b989beb9fc6e7d2a09d1ccde22cbbdce005966eb8bc2c345c6b8a5dbf3c32", "Pinned release digest mismatch"
           assert asset["browser_download_url"].startswith("https://github.com/hrk4649/godot_ios_plugin_iap/releases/download/0.5.0/")
           with urllib.request.urlopen(asset["browser_download_url"], timeout=120) as response:
               data=response.read()
@@ -111,3 +111,4 @@ jobs:
           grep -qi 'ios-in-app-purchase' exports/storekit2/Nestoria.xcodeproj/project.pbxproj
           xcodebuild -project exports/storekit2/Nestoria.xcodeproj -scheme Nestoria -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           echo "Native StoreKit 2 linked in unsigned device compile; actual purchasing and signing still require Apple sandbox/device acceptance."
+
