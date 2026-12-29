@@ -20,10 +20,10 @@ func run() -> void:
 	for step in range(3):
 		game.advance_scene()
 	assert(game.panel == "" and game.estate.state.seen == 1)
-	assert(game.opening_hint().cells == [22, 23])
+	assert(game.opening_hint().cells == [23, 24])
 	# User-facing undo returns the board to the same opening tutorial state.
 	var layout_before: Array = game.estate.state.board.duplicate(true)
-	assert(game.estate.move(22, game.estate.empty_near(22)) == "move")
+	assert(game.estate.move(23, game.estate.empty_near(23)) == "move")
 	assert(game.estate.can_undo_move())
 	game.undo_board_move()
 	assert(game.estate.state.board == layout_before and not game.estate.can_undo_move())
@@ -31,8 +31,8 @@ func run() -> void:
 		game.board = Rect2(6, 180, 408, board_height)
 		for index in range(Estate.CAPACITY):
 			assert(game.cell_at(game.cell(index).get_center()) == index)
-	var origin: Vector2 = game.cell(22).get_center()
-	var destination: Vector2 = game.cell(23).get_center()
+	var origin: Vector2 = game.cell(23).get_center()
+	var destination: Vector2 = game.cell(24).get_center()
 	tap(game, origin, true)
 	var motion := InputEventScreenDrag.new()
 	motion.position = destination
@@ -40,14 +40,14 @@ func run() -> void:
 	assert(game.dragging)
 	tap(game, destination, false)
 	assert(not game.dragging and game.estate.state.merges == 1)
-	assert(game.opening_hint().cells == [23, 24])
-	assert(game.estate.move(23, 24) == "merge")
-	assert(game.opening_hint().cells == [1])
-	assert(game.estate.spawn(1, Estate.now()))
+	assert(game.opening_hint().cells == [24, 22])
+	assert(game.estate.move(24, 22) == "merge")
+	assert(game.opening_hint().cells == [25])
+	assert(game.estate.spawn(25, Estate.now()))
 	assert(game.opening_hint().get("serve", false))
 	game.fulfill(0)
 	assert(game.opening_hint().is_empty() and game.order_receipts[0].opening)
-	game.selected = 1
+	game.selected = 25
 	game.open_panel("Item")
 	game.open_panel("Merge chain")
 	assert(game.panel == "Merge chain")
@@ -73,6 +73,12 @@ func run() -> void:
 		for level in range(6):
 			var sprite = game.textures["festival-%s-%d" % [theme, level]]
 			assert(sprite is AtlasTexture and sprite.region.size == Vector2(200, 200))
+	game.open_panel("Animal Sanctuary")
+	var shelter_cycle: int = game.estate.festival(Estate.now(), "sanctuary").cycle
+	assert(game.estate.state.sanctuary.score == 3)
+	game.select_festival(1, shelter_cycle)
+	game.select_festival(2, shelter_cycle)
+	assert(game.estate.state.sanctuary.score == 4)
 	game.open_panel("Frosty Challenge")
 	assert(game.panel == "Frosty Challenge")
 	var frost_cycle: int = game.estate.festival(Estate.now(), "frosty").cycle
@@ -155,7 +161,7 @@ func run() -> void:
 	var event := Estate.new(false)
 	var now := Estate.now()
 	assert(event.start_event(now) and not event.start_event(now))
-	assert(event.move(22, 23) == "merge" and event.event_data().counts[0] == 1)
+	assert(event.move(23, 24) == "merge" and event.event_data().counts[0] == 1)
 	for i in range(9):
 		event.record_event_merge(now)
 	assert(event.claim_event_reward(0) and not event.claim_event_reward(0))
@@ -187,7 +193,7 @@ func run() -> void:
 	assert(Estate.new().state.coins == 250)
 	var broken := FileAccess.open(Estate.SAVE, FileAccess.WRITE)
 	var malformed := estate.state.duplicate(true)
-	malformed.board[1].chain = Estate.CHAINS.size()
+	malformed.board[25].chain = Estate.CHAINS.size()
 	broken.store_string(JSON.stringify(malformed))
 	broken.close()
 	var recovered := Estate.new()
@@ -212,7 +218,7 @@ func run() -> void:
 	corrupted.close()
 	recovered = Estate.new()
 	assert(recovered.state.coins == 249)
-	assert(recovered.spawn(1, Estate.now()))
+	assert(recovered.spawn(25, Estate.now()))
 	assert(Estate.read_save(Estate.SAVE + ".bak").coins == 249)
 	var reopened := Estate.new()
 	assert(reopened.state.energy == recovered.state.energy)

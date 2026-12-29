@@ -96,7 +96,7 @@ jobs:
           python3 - <<'PYTHON'
           from pathlib import Path
           p=Path("export_presets.cfg")
-          text=p.read_text().replace('[preset.1.options]','[preset.1.options]\nplugins/Ios In App Purchase=true',1)
+          text=p.read_text().replace('[preset.1.options]','[preset.1.options]\nplugins/IOSInAppPurchase=true',1)
           p.write_text(text)
           PYTHON
       - name: Export and compile with native StoreKit 2

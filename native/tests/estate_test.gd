@@ -12,43 +12,47 @@ func _initialize() -> void:
 	var estate := Estate.new(false)
 	var time := Estate.now()
 	check(estate.state.board.size() == 63, "Board must contain exactly 63 cells")
-	check(estate.move(24, 22) == "", "Locked source must remain in place")
-	check(estate.move(22, 23) == "merge", "Matching flour should merge")
-	check(estate.state.board[30].lock == 0, "Adjacent snow should clear")
+	for i in range(63):
+		var piece = estate.state.board[i]
+		check((piece == null or piece.lock == 0) == (i in Estate.START_POCKET), "Exactly central 3x3 cells start unlocked")
+	check(estate.move(22, 23) == "", "Locked source must remain in place")
+	check(estate.move(23, 24) == "merge", "Matching flour should merge")
+	check(estate.state.board[17].lock == 0, "Adjacent snow should clear")
 	check(not estate.deliver(0), "A bread roll order must reject dough")
-	check(estate.move(23, 24) == "merge", "Matching dough should clear a cobweb")
-	check(estate.state.board[24].level == 2, "Cobweb merge should produce a bread roll")
+	check(estate.move(24, 22) == "merge", "Matching dough should clear a cobweb")
+	check(estate.state.board[22].level == 2, "Cobweb merge should produce a bread roll")
 	check(estate.deliver(0), "The first bread roll must complete the opening order")
 	check(estate.state.coins == 91, "Delivery coins must be awarded exactly once")
-	check(estate.state.board[24] == null, "Delivered item must be consumed")
+	check(estate.state.board[22] == null, "Delivered item must be consumed")
 	check(not estate.opening_order_pending(), "Opening ends after the first delivery")
 	check(estate.state.order_ids[0] == 3, "Delivery must rotate its slot")
-	for index in range(1, 6):
+	for index in Estate.START_GENERATORS:
 		check(estate.spawn(index, time), "Each generator must produce an item")
 	check(estate.state.energy == 95, "Generator charge must consume energy")
 	estate.tick(time + 241)
 	check(estate.state.energy == 97, "Offline regeneration must count complete intervals")
-	check(estate.manage(30, "store"), "Unlocked items should enter storage")
+	check(estate.manage(17, "store"), "Unlocked items should enter storage")
 	check(estate.withdraw(0), "Stored items should return to the board")
-	check(not estate.manage(1, "discard"), "Generator must survive discarding")
+	check(not estate.manage(25, "discard"), "Generator must survive discarding")
 	estate.state.coins = 1000
-	check(estate.manage(1, "upgrade"), "Generator should upgrade")
-	check(estate.spawn(1, time + 242) and estate.state.energy == 96, "Tier-two generator must consume one energy")
+	check(estate.manage(25, "upgrade"), "Generator should upgrade")
+	check(estate.manage(17, "sell"), "Free space for the upgraded generator")
+	check(estate.spawn(25, time + 242) and estate.state.energy == 96, "Tier-two generator must consume one energy")
 	check(estate.restore(), "Restoration should consume Snow Stars")
 	check(estate.state.restored == 1 and estate.state.snow_stars == 0, "First repair must consume ten stars")
 	var undo := Estate.new(false)
 	var before_layout: Array = undo.state.board.duplicate(true)
-	var empty := undo.empty_near(22)
-	check(undo.move(22, empty) == "move" and undo.can_undo_move(), "Move is eligible for one-step undo")
+	var empty := undo.empty_near(23)
+	check(undo.move(23, empty) == "move" and undo.can_undo_move(), "Move is eligible for one-step undo")
 	check(undo.undo_move() and undo.state.board == before_layout, "Undo restores the exact layout")
 	check(not undo.undo_move(), "Undo cannot be repeated")
-	undo.state.board[22] = Estate.item(1)
+	undo.state.board[23] = Estate.item(1)
 	before_layout = undo.state.board.duplicate(true)
-	check(undo.move(22, 23) == "swap" and undo.undo_move() and undo.state.board == before_layout, "Undo restores both swapped items")
-	check(undo.move(22, empty) == "move" and undo.spawn(1, time), "Generator tap after move succeeds")
+	check(undo.move(23, 24) == "swap" and undo.undo_move() and undo.state.board == before_layout, "Undo restores both swapped items")
+	check(undo.move(23, empty) == "move" and undo.spawn(25, time), "Generator tap after move succeeds")
 	check(not undo.can_undo_move(), "Generator tap invalidates undo without refunding spent energy")
 	var merge_undo := Estate.new(false)
-	check(merge_undo.move(22, 23) == "merge" and not merge_undo.undo_move(), "Merge rewards cannot be duplicated by undo")
+	check(merge_undo.move(23, 24) == "merge" and not merge_undo.undo_move(), "Merge rewards cannot be duplicated by undo")
 	var blueprint := Estate.new(false)
 	blueprint.state.board[17] = Estate.item(0)
 	blueprint.state.board[0] = Estate.item(0)
@@ -57,19 +61,21 @@ func _initialize() -> void:
 	blueprint.state.board[17] = Estate.item(1)
 	check(blueprint.move(17, 0) == "swap" and blueprint.state.board[0].chain == 1, "Unfrozen different items can swap")
 	for tap in range(Estate.GENERATOR_TAPS):
-		var free := blueprint.empty_near(1)
-		check(free >= 0 and blueprint.spawn(1, time), "Generator must allow its full set of charges")
+		var free := blueprint.empty_near(25)
+		check(free >= 0 and blueprint.spawn(25, time), "Generator must allow its full set of charges")
 		if free >= 0:
 			blueprint.state.board[free] = null
-	check(not blueprint.spawn(1, time) and blueprint.generator_wait(blueprint.state.board[1], time) == 180, "Generator must stop for three minutes")
-	check(blueprint.boost_generator(1, time) and blueprint.state.gems == 5, "Gems must recharge a cooling generator")
+	check(not blueprint.spawn(25, time) and blueprint.generator_wait(blueprint.state.board[25], time) == 180, "Generator must stop for three minutes")
+	check(blueprint.boost_generator(25, time) and blueprint.state.gems == 5, "Gems must recharge a cooling generator")
 	for tap in range(Estate.GENERATOR_TAPS):
-		var free := blueprint.empty_near(1)
-		check(free >= 0 and blueprint.spawn(1, time), "A refreshed generator must allow all charges")
+		var free := blueprint.empty_near(25)
+		check(free >= 0 and blueprint.spawn(25, time), "A refreshed generator must allow all charges")
 		if free >= 0:
 			blueprint.state.board[free] = null
-	check(blueprint.spawn(1, time + 180), "Generator must resume after cooldown")
+	check(blueprint.spawn(25, time + 180), "Generator must resume after cooldown")
 	blueprint.state.board[31] = Estate.item(0, 3)
+	blueprint.state.board[40] = null
+	blueprint.state.board[41] = null
 	var bubble_index := blueprint.empty_near(31)
 	check(blueprint.spawn_bubble(31, time), "Bubble must occupy an empty space")
 	check(not blueprint.claim_bubble(bubble_index, time + 60), "Expired bubbles cannot be claimed")
@@ -88,6 +94,9 @@ func _initialize() -> void:
 	var mixed := blueprint.order(0)
 	check(mixed.required.size() == 2, "A mixed order must request two distinct items")
 	blueprint.state.board[32] = Estate.item(mixed.chain, mixed.level)
+	for index in range(Estate.CAPACITY):
+		if index != 32 and blueprint.state.board[index] != null and blueprint.state.board[index].kind == "item" and blueprint.state.board[index].lock == 0:
+			blueprint.state.board[index] = null
 	check(not blueprint.deliver(0) and blueprint.state.board[32] != null, "Partial orders must leave items on the board")
 	var other: Dictionary = mixed.required[1]
 	blueprint.state.board[33] = Estate.item(other.chain, other.level)
@@ -97,18 +106,19 @@ func _initialize() -> void:
 	check(estate.claim_period(0) and not estate.claim_period(0), "Challenge reward must be idempotent")
 	estate.state.merges = 10
 	check(estate.claim_achievement() and not estate.claim_achievement(), "Achievements must advance one threshold at a time")
-	var original_slot = estate.state.board[1]
+	var original_slot = estate.state.board[25]
 	for index in range(Estate.CAPACITY):
 		estate.state.board[index] = Estate.item(0)
-	estate.state.board[1] = original_slot
+	estate.state.board[25] = original_slot
 	var before = estate.state.energy
-	check(not estate.spawn(1, time), "Full board should reject taps")
+	check(not estate.spawn(25, time), "Full board should reject taps")
 	check(estate.state.energy == before, "Full board should not waste energy")
 	var festival := Estate.new(false)
 	check(festival.order(-1).is_empty() and not festival.deliver(3), "Invalid orders cannot consume items")
 	check(not festival.claim_period(-1) and not festival.claim_period(3), "Invalid challenge periods are rejected")
-	check(festival.move(22, 23) == "merge" and festival.move(23, 24) == "merge", "Main merges succeed")
+	check(festival.move(23, 24) == "merge" and festival.move(24, 22) == "merge", "Main merges succeed")
 	check(festival.deliver(0), "Opening order serves")
+	check(festival.state.sanctuary.score == 3, "Opening order awards sanctuary points directly")
 	check(festival.state.event_energy == 6 and festival.state.smileys == 1, "Orders and merges fund event energy; orders earn Smileys")
 	var main_board = festival.state.board.duplicate(true)
 	var run := festival.festival(time)
@@ -129,6 +139,14 @@ func _initialize() -> void:
 	festival.state.smileys = 5
 	check(festival.exchange_smileys(2) and festival.state.smileys == 0, "Smileys exchange for a main board item")
 	check(not festival.exchange_smileys(2), "Cannot overdraw Smileys")
+	var sanctuary := Estate.new(false)
+	sanctuary.state.event_energy = 2
+	var sanct := sanctuary.festival(time, "sanctuary")
+	var main_snapshot: Array = sanctuary.state.board.duplicate(true)
+	check(sanctuary.festival_move(1, 2, time, "sanctuary") == "merge" and sanct.score == 1, "Animal board earns points")
+	check(sanctuary.state.board == main_snapshot and sanctuary.state.event_energy == 1, "Sanctuary stays separate from main board")
+	sanct.score = 25
+	check(sanctuary.festival_claim(time, "sanctuary") == 9 and sanctuary.festival_claim(time, "sanctuary") == 0, "Sanctuary milestone rewards are idempotent")
 	var separate := Estate.new(false)
 	separate.state.event_energy = 20
 	check(separate.festival(time, "trail_board").is_empty(), "Unstarted trail cannot be played")

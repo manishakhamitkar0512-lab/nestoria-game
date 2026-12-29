@@ -32,6 +32,21 @@ jobs:
           for suite in estate progression collection game; do
             timeout 120 env XDG_DATA_HOME="$(mktemp -d)" godot --headless --script "res://tests/${suite}_test.gd"
           done
+      - name: Capture actual native gameplay at tablet viewport
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export NESTORIA_PREVIEW_DIR="$RUNNER_TEMP/nestoria-preview"
+          mkdir -p "$NESTORIA_PREVIEW_DIR"
+          timeout 120 xvfb-run -a -s '-screen 0 1280x1600x24' env LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$(mktemp -d)" godot --audio-driver Dummy --resolution 820x1100 --script res://tests/capture_preview.gd
+          test "$(find "$NESTORIA_PREVIEW_DIR" -name '*.png' | wc -l)" -eq 6
+      - name: Upload native screenshot preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nestoria-Native-Preview
+          path: ${{ runner.temp }}/nestoria-preview/*.png
+          if-no-files-found: error
+          retention-days: 3
   android-debug:
     if: ${{ !github.event.repository.private }}
     needs: tests

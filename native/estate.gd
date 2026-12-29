@@ -5,6 +5,10 @@ const Collection = preload("res://collection.gd")
 const COLS = 7
 const ROWS = 9
 const CAPACITY = COLS * ROWS
+const START_POCKET = [23, 24, 25, 30, 31, 32, 37, 38, 39]
+const START_GENERATORS = [25, 30, 32, 37, 39]
+const START_FLOUR = [23, 24]
+const START_WEB = 22
 const ENERGY_MAX = 100
 const ENERGY_INTERVAL = 120
 const STORAGE_MAX = 16
@@ -164,7 +168,7 @@ static func read_save(path: String) -> Dictionary:
 	for currency in ["event_energy", "smileys"]:
 		if decoded.get(currency, 0) < 0:
 			return {}
-	for mode in ["festival", "frosty", "trail_board"]:
+	for mode in ["festival", "frosty", "trail_board", "sanctuary"]:
 		if not decoded.has(mode):
 			continue
 		var run = decoded[mode]
@@ -175,7 +179,7 @@ static func read_save(path: String) -> Dictionary:
 			if not (value is int or value is float) or value != floor(value) or value < 0:
 				return {}
 			run[key] = int(value)
-		if mode == "frosty":
+		if mode in ["frosty", "sanctuary"]:
 			for key in ["score", "tiers"]:
 				var value = run.get(key)
 				if not (value is int or value is float) or value != floor(value) or value < 0:
@@ -205,27 +209,16 @@ static func item(chain: int, level := 0) -> Dictionary:
 static func fresh() -> Dictionary:
 	var board: Array = []
 	board.resize(CAPACITY)
-	for chain in range(GENERATORS.size()):
-		board[chain + 1] = {"chain": chain, "level": 0, "kind": "generator", "lock": 0}
-	board[22] = item(0)
-	board[23] = item(0)
-	board[24] = item(0, 1)
-	board[24].lock = 2
-	board[30] = item(1)
-	board[30].lock = 1
-	board[35] = item(2)
-	board[35].lock = 1
-	var perimeter := [0, 6, 7, 13, 14, 20, 28, 34, 42, 48, 56, 58, 60, 62]
-	for i in range(perimeter.size()):
-		var frozen := item(i % CHAINS.size(), i % 3)
-		frozen.lock = 1
-		board[perimeter[i]] = frozen
 	for index in range(CAPACITY):
-		var x := index % COLS
-		var y := index / COLS
-		if board[index] == null and (y <= 1 or y >= 7 or x == 0 or x == COLS - 1 or index in [14, 15, 19, 26, 37, 45]):
-			board[index] = item((index + y) % CHAINS.size())
+		if index not in START_POCKET:
+			board[index] = item((index + index / COLS) % CHAINS.size())
 			board[index].lock = 1
+	for chain in range(GENERATORS.size()):
+		board[START_GENERATORS[chain]] = {"chain": chain, "level": 0, "kind": "generator", "lock": 0}
+	for index in START_FLOUR:
+		board[index] = item(0)
+	board[START_WEB] = item(0, 1)
+	board[START_WEB].lock = 2
 	return {"snow_stars": 0, "storage_slots": STORAGE_START, "version": 1, "board": board, "storage": [], "energy": ENERGY_MAX, "energy_clock": now(),
 		"coins": 25, "gems": 10, "event_energy": 0, "smileys": 0, "merges": 0, "delivered": 0, "restored": 0, "seen": 0,
 		"tutorial": 0, "guided_start": true, "periods": [{}, {}, {}], "login_day": -1, "streak": 0, "achievements": 0,
@@ -451,7 +444,7 @@ func order(slot: int) -> Dictionary:
 		requirements.append({"chain": (chain + 1) % CHAINS.size(), "level": maxi(0, level - 2), "quantity": 1})
 		stars += 5
 		coins += 15
-	return {"chain": chain, "level": level, "quantity": quantity, "required": requirements, "coins": coins, "stars": stars, "event_energy": 2 + level, "smileys": quantity}
+	return {"chain": chain, "level": level, "quantity": quantity, "required": requirements, "coins": coins, "stars": stars, "event_energy": 2 + level, "smileys": quantity, "sanctuary_points": quantity + level}
 
 func order_matches(request: Dictionary) -> Array[int]:
 	var matches: Array[int] = []
@@ -471,13 +464,16 @@ func deliver(slot: int) -> bool:
 		if matches.size() < requirement.quantity:
 			return false
 		removal.append_array(matches.slice(0, requirement.quantity))
+	var sanctuary := festival(now(), "sanctuary")
 	for index in removal:
 		state.board[index] = null
 	state.coins += request.coins
 	state.snow_stars += request.stars
 	state.event_energy += request.event_energy
 	state.smileys += request.smileys
+	sanctuary.score += request.sanctuary_points
 	state.delivered += 1
+	unlock_order_border()
 	if int(state.delivered) % 3 == 0:
 		var cycle := ["Common", "Great", "Rare", "XL Great", "XL Rare", "Advanced"]
 		Collection.award(state.collection, cycle[(int(state.delivered) / 3 - 1) % cycle.size()])
@@ -486,6 +482,21 @@ func deliver(slot: int) -> bool:
 	state.next_order += 1
 	save()
 	return true
+
+# Orders open up to two edge crates, preventing a small starting pocket
+# from permanently trapping players. Their existing contents are retained.
+func unlock_order_border() -> void:
+	var frontier: Array[int] = []
+	for index in range(CAPACITY):
+		var piece = state.board[index]
+		if piece == null or piece.lock != 1:
+			continue
+		for neighbor in [index - COLS, index + COLS, index - 1 if index % COLS else -1, index + 1 if index % COLS < COLS - 1 else -1]:
+			if valid(neighbor) and (state.board[neighbor] == null or state.board[neighbor].lock == 0):
+				frontier.append(index)
+				break
+	for index in frontier.slice(0, 2):
+		state.board[index].lock = 0
 
 func manage(index: int, action: String) -> bool:
 	if not valid(index):
@@ -731,7 +742,7 @@ static func festival_item_name(theme: int, level: int) -> String:
 	return ""
 
 func festival(time: int, mode := "festival") -> Dictionary:
-	if mode not in ["festival", "frosty", "trail_board"]:
+	if mode not in ["festival", "frosty", "trail_board", "sanctuary"]:
 		return {}
 	var cycle := festival_cycle(time)
 	if mode == "trail_board":
@@ -748,7 +759,7 @@ func festival(time: int, mode := "festival") -> Dictionary:
 		for i in range(5):
 			if int(old.get("discovered", 0)) & (1 << i) and not int(old.get("claimed", 0)) & (1 << i):
 				credits += i + 1
-	elif mode == "frosty":
+	elif mode in ["frosty", "sanctuary"]:
 		for i in range(FROSTY_TARGETS.size()):
 			if int(old.get("score", 0)) >= FROSTY_TARGETS[i] and not int(old.get("tiers", 0)) & (1 << i):
 				credits += FROSTY_REWARDS[i]
@@ -761,7 +772,7 @@ func festival(time: int, mode := "festival") -> Dictionary:
 	cells[3] = 1
 	cells[4] = 1
 	state[mode] = {"cycle": cycle, "board": cells, "discovered": 0, "claimed": 0, "draws": 0, "credits": credits}
-	if mode == "frosty":
+	if mode in ["frosty", "sanctuary"]:
 		state[mode].score = 0
 		state[mode].tiers = 0
 	save()
@@ -800,7 +811,7 @@ func festival_move(source: int, target: int, time: int, mode := "festival") -> S
 	run.board[source] = -1
 	run.board[target] = level + 1
 	run.discovered = int(run.discovered) | (1 << level)
-	if mode == "frosty":
+	if mode in ["frosty", "sanctuary"]:
 		run.score += level + 1
 	elif mode == "trail_board":
 		record_event_merge(time)
@@ -820,7 +831,7 @@ func festival_claim_ready(run: Dictionary, mode := "festival") -> bool:
 		return false
 	if int(run.credits) > 0:
 		return true
-	if mode == "frosty":
+	if mode in ["frosty", "sanctuary"]:
 		for i in range(FROSTY_TARGETS.size()):
 			if int(run.score) >= FROSTY_TARGETS[i] and not int(run.tiers) & (1 << i):
 				return true
@@ -832,7 +843,7 @@ func festival_claim(time: int, mode := "festival") -> int:
 	if run.is_empty() or mode == "trail_board":
 		return 0
 	var amount: int = run.credits
-	if mode == "frosty":
+	if mode in ["frosty", "sanctuary"]:
 		for i in range(FROSTY_TARGETS.size()):
 			if int(run.score) >= FROSTY_TARGETS[i] and not int(run.tiers) & (1 << i):
 				amount += FROSTY_REWARDS[i]

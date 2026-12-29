@@ -22,7 +22,7 @@ const PANEL_HEIGHTS = {
 	"Item": 596, "Merge chain": 455, "5-Day Merge Challenge": 584, "Deluxe Pass": 635,
 	"Island": 610, "Storage": 570,
 	"Card Album": 612, "Card Packs": 630, "Pack Odds": 625, "Pack Opened": 612,
-	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465, "Frosty Challenge": 680, "Five-day event board": 680,
+	"Island Puzzle": 612, "Collection Card": 442, "Special Events": 680, "Smiley Exchange": 465, "Frosty Challenge": 680, "Five-day event board": 680, "Animal Sanctuary": 680,
 }
 const REPAIR_ART = [
 	Rect2(134,128,33,31), Rect2(82,94,40,49), Rect2(178,93,30,37), Rect2(208,140,38,38),
@@ -340,6 +340,7 @@ func draw_header(hint: Dictionary) -> void:
 		finish_surface(portrait, Color("#ba8c74"), BRASS, false)
 		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-3))
 		caption("+%d E  +%d smiles" % [request.event_energy, request.smileys], rect.position + Vector2(3, rect.size.y - 22), 10, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
+		caption("+%d pts" % request.sanctuary_points, rect.position + Vector2(portrait_side + 7, rect.size.y - 45), 10, BODY, 57, HORIZONTAL_ALIGNMENT_CENTER)
 		caption("+%d coins" % request.coins, rect.position + Vector2(3, rect.size.y - 7), 12, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
 		if request.required.size() == 1:
 			var side := 54.0 if first_order else 45.0
@@ -530,7 +531,7 @@ func draw_overlay(height: float) -> void:
 			draw_collection_card(y)
 		"5-Day Merge Challenge", "Deluxe Pass":
 			draw_merge_event(y, panel == "Deluxe Pass")
-		"Special Events", "Frosty Challenge", "Five-day event board":
+		"Special Events", "Frosty Challenge", "Five-day event board", "Animal Sanctuary":
 			draw_special_event(y)
 		"Smiley Exchange":
 			draw_smiley_exchange(y)
@@ -1151,7 +1152,7 @@ func start_pointer(position_on_screen: Vector2) -> void:
 	pointer = (position_on_screen - offset) / layout_scale
 	held_at = pointer
 	festival_pressed = -1
-	if panel in ["Special Events", "Frosty Challenge", "Five-day event board"]:
+	if panel in ["Special Events", "Frosty Challenge", "Five-day event board", "Animal Sanctuary"]:
 		for entry in actions:
 			if entry.has("festival_slot") and entry.rect.has_point(pointer):
 				festival_pressed = int(entry.festival_slot)
@@ -1173,7 +1174,7 @@ func cancel_pointer() -> void:
 func release() -> void:
 	var event_source := festival_pressed
 	festival_pressed = -1
-	if panel in ["Special Events", "Frosty Challenge", "Five-day event board"] and event_source > 0 and pointer.distance_to(held_at) > 12:
+	if panel in ["Special Events", "Frosty Challenge", "Five-day event board", "Animal Sanctuary"] and event_source > 0 and pointer.distance_to(held_at) > 12:
 		for entry in actions:
 			if entry.has("festival_slot") and entry.rect.has_point(pointer):
 				festival_selected = event_source
@@ -1217,7 +1218,7 @@ func open_panel(name: String) -> void:
 	panel = name
 	festival_selected = -1
 	festival_pressed = -1
-	if name in ["Special Events", "Frosty Challenge", "Five-day event board"]:
+	if name in ["Special Events", "Frosty Challenge", "Five-day event board", "Animal Sanctuary"]:
 		festival_shown_cycle = int(estate.festival(Estate.now(), current_event_mode()).get("cycle", -1))
 
 func show_scene(index: int) -> void:
@@ -1272,7 +1273,7 @@ func fulfill(slot: int) -> void:
 	if estate.deliver(slot):
 		order_receipts[slot] = {"request": request, "id": id, "opening": opening, "until": clock + 1.45}
 		play_sound("reward")
-		var reward := "+%d stars · +%d coins · +%d event energy · +%d smileys" % [request.stars, request.coins, request.event_energy, request.smileys]
+		var reward := "+%d stars · +%d coins · +%d E · +%d smiles · +%d pts" % [request.stars, request.coins, request.event_energy, request.smileys, request.sanctuary_points]
 		if int(estate.state.delivered) % 3 == 0:
 			reward += "  ·  +1 pack"
 		notify_player(reward)
@@ -1351,6 +1352,8 @@ func save_ownership() -> void:
 
 
 func current_event_mode() -> String:
+	if panel == "Animal Sanctuary":
+		return "sanctuary"
 	if panel == "Frosty Challenge":
 		return "frosty"
 	if panel == "Five-day event board":
@@ -1375,16 +1378,21 @@ func draw_special_event(y: float) -> void:
 	var chain: int = Estate.FESTIVAL_CHAINS[theme]
 	var remaining := maxi(0, (cycle + 1) * Estate.FESTIVAL_SECONDS - time)
 	var title: String = Estate.FESTIVAL_THEMES[theme] if mode == "festival" else ("Frosty Challenge" if mode == "frosty" else "Five-Day Bakery")
+	if mode == "sanctuary":
+		title = "Mochi’s Animal Sanctuary"
+		chain = 4
 	var header_rect := Rect2(34, y, 352, 80)
-	if theme >= Estate.SEASONAL_FIRST_THEME:
+	if mode == "sanctuary":
+		cover("island_restored", header_rect, Color(.72, .83, .72), Vector2(.5, .52))
+	elif theme >= Estate.SEASONAL_FIRST_THEME:
 		finish_surface(header_rect, [Color("#486b9d"), Color("#a56b39"), Color("#92604b")][theme - Estate.SEASONAL_FIRST_THEME], BRASS)
 		cover("festival-" + art, header_rect.grow(-2), Color(.38, .38, .38, .42), Vector2(.5, .50))
 	else:
 		cover("festival-" + art, header_rect, Color(.70, .70, .70), Vector2(.5, .38))
-	picture("festival-%s-%d" % [art, 5], Rect2(39, y + 3, 73, 73))
+	picture("sprite_4_6" if mode == "sanctuary" else "festival-%s-%d" % [art, 5], Rect2(39, y + 3, 73, 73))
 	raised_text(title, Vector2(115, y + 30), 20, PAPER, 262)
 	var subtitle := "%dh %02dm left" % [remaining / 3600, (remaining / 60) % 60]
-	if mode == "frosty":
+	if mode in ["frosty", "sanctuary"]:
 		subtitle = "%d points · milestones 10 / 25 / 50" % run.score
 	elif mode == "trail_board":
 		var day := estate.event_day(time)
@@ -1393,8 +1401,9 @@ func draw_special_event(y: float) -> void:
 	caption("Event energy: %d" % estate.state.event_energy, Vector2(34, y + 103), 16, BODY)
 	caption("Earn from merges and orders", Vector2(34, y + 125), 12, BODY)
 	if mode == "festival":
-		button("Frosty", Rect2(268, y + 88, 118, 40), open_panel.bind("Frosty Challenge"), true, true)
-	elif mode == "frosty":
+		button("Frosty", Rect2(214, y + 88, 82, 40), open_panel.bind("Frosty Challenge"), true, true)
+		button("Sanctuary", Rect2(300, y + 88, 86, 40), open_panel.bind("Animal Sanctuary"), true, true)
+	elif mode in ["frosty", "sanctuary"]:
 		button("Events", Rect2(268, y + 88, 118, 40), open_panel.bind("Special Events"))
 	else:
 		button("Rewards", Rect2(268, y + 88, 118, 40), open_panel.bind("5-Day Merge Challenge"))
@@ -1404,12 +1413,14 @@ func draw_special_event(y: float) -> void:
 		finish_surface(rect, TEAL if i == festival_selected else Color("#8798bd"), GOLD if i == festival_selected else BRASS, false)
 		if level == -2:
 			var generator_art := "festival-" + art + "-generator"
-			if textures.has(generator_art):
+			if mode == "sanctuary":
+				picture("sprite_4_6", rect.grow(-2))
+			elif textures.has(generator_art):
 				picture(generator_art, rect.grow(-2))
 			else:
 				piece_art({"kind": "generator", "chain": chain, "level": 0, "lock": 0}, rect)
 		elif level >= 0:
-			picture("festival-%s-%d" % [art, level], rect.grow(-2))
+			picture("sprite_4_%d" % level if mode == "sanctuary" else "festival-%s-%d" % [art, level], rect.grow(-2))
 		actions.append({"rect": rect, "call": select_festival.bind(i, cycle), "festival_slot": i})
 	if mode == "trail_board":
 		button("Reward trail", Rect2(34, y + 512, 169, 39), open_panel.bind("5-Day Merge Challenge"), true, true)
@@ -1417,7 +1428,9 @@ func draw_special_event(y: float) -> void:
 		button("Claim gems", Rect2(34, y + 512, 169, 39), claim_festival, estate.festival_claim_ready(run, mode), true)
 	button("Remove selected", Rect2(215, y + 512, 171, 39), remove_festival, festival_selected > 0)
 	var hint := status if Time.get_ticks_msec() < status_until else ("Solo score challenge · no online leaderboard" if mode == "frosty" else "Tap matching items or drag onto a match.")
-	if festival_selected > 0 and theme >= Estate.SEASONAL_FIRST_THEME and run.board[festival_selected] >= 0:
+	if mode == "sanctuary" and festival_selected > 0 and run.board[festival_selected] >= 0:
+		hint = "Lv. %d · %s" % [run.board[festival_selected] + 1, Estate.CHAINS[4][run.board[festival_selected]]]
+	elif festival_selected > 0 and theme >= Estate.SEASONAL_FIRST_THEME and run.board[festival_selected] >= 0:
 		var selected_level: int = run.board[festival_selected]
 		hint = "Lv. %d · %s" % [selected_level + 1, Estate.festival_item_name(theme, selected_level)]
 	caption(hint, Vector2(34, y + 574), 12, BODY, 352, HORIZONTAL_ALIGNMENT_CENTER)
