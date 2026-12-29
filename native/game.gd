@@ -335,13 +335,16 @@ func draw_header(hint: Dictionary) -> void:
 			rect = Rect2(16, 63, 211, 115)
 		var edge := MINT if completed or have >= wanted else Color("#e6d1a5")
 		finish_surface(rect, Color("#f3e4ca"), edge)
-		var portrait_side := 90.0 if first_order else 58.0
+		var portrait_side := 68.0 if first_order else 52.0
 		var portrait := Rect2(rect.position + Vector2(6, 6), Vector2.ONE * portrait_side)
 		finish_surface(portrait, Color("#ba8c74"), BRASS, false)
 		picture("customer_%d" % (order_id % CUSTOMER_COUNT), portrait.grow(-3))
-		caption("+%d E  +%d smiles" % [request.event_energy, request.smileys], rect.position + Vector2(3, rect.size.y - 22), 10, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
-		caption("+%d pts" % request.sanctuary_points, rect.position + Vector2(portrait_side + 7, rect.size.y - 45), 10, BODY, 57, HORIZONTAL_ALIGNMENT_CENTER)
-		caption("+%d coins" % request.coins, rect.position + Vector2(3, rect.size.y - 7), 12, BODY, portrait_side + 4, HORIZONTAL_ALIGNMENT_CENTER)
+		# Keep reward labels below the face and away from Serve at narrow card sizes.
+		var reward_width := 75.0 if first_order else 64.0
+		caption("+%d energy" % request.event_energy, rect.position + Vector2(2, rect.size.y - 31), 10, BODY, reward_width, HORIZONTAL_ALIGNMENT_CENTER)
+		caption("+%d smile%s" % [request.smileys, "" if request.smileys == 1 else "s"], rect.position + Vector2(2, rect.size.y - 19), 10, BODY, reward_width, HORIZONTAL_ALIGNMENT_CENTER)
+		caption("+%d pts" % request.sanctuary_points, rect.position + Vector2(rect.size.x - 63, rect.size.y - 45), 10, BODY, 57, HORIZONTAL_ALIGNMENT_CENTER)
+		caption("+%d coins" % request.coins, rect.position + Vector2(2, rect.size.y - 6), 11, BODY, reward_width, HORIZONTAL_ALIGNMENT_CENTER)
 		if request.required.size() == 1:
 			var side := 54.0 if first_order else 45.0
 			piece_art(Estate.item(request.chain, request.level), Rect2(rect.end.x - side - 12, rect.position.y + 7, side, side))
