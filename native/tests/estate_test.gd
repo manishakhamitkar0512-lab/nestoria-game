@@ -90,6 +90,11 @@ func _initialize() -> void:
 	blueprint.tick(time + 60)
 	check(blueprint.claim_bubble(bubble_index, time + 60, true) and blueprint.state.coins == 68, "A completed ad can unlock its reserved bubble even if the countdown elapsed")
 	check(blueprint.expand_storage() and blueprint.state.storage_slots == 8, "Storage starts at six and can grow with coins")
+	var storage_test := Estate.new(false)
+	storage_test.state.coins = 100000
+	while storage_test.state.storage_slots < Estate.STORAGE_MAX:
+		check(storage_test.expand_storage(), "Storage should grow to the approved 18-slot limit")
+	check(storage_test.state.storage_slots == 18 and not storage_test.expand_storage(), "Storage must stop at 18")
 	blueprint.state.order_ids[0] = 12
 	var mixed := blueprint.order(0)
 	check(mixed.required.size() == 2, "A mixed order must request two distinct items")

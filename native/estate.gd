@@ -11,7 +11,7 @@ const START_FLOUR = [23, 24]
 const START_WEB = 22
 const ENERGY_MAX = 100
 const ENERGY_INTERVAL = 120
-const STORAGE_MAX = 16
+const STORAGE_MAX = 18
 const STORAGE_START = 6
 const GENERATOR_TAPS = 15
 const GENERATOR_COOLDOWN = 180
@@ -103,7 +103,7 @@ static func read_save(path: String) -> Dictionary:
 			return {}
 	if decoded.board.size() != CAPACITY or decoded.storage.size() > STORAGE_MAX:
 		return {}
-	if decoded.get("snow_stars", 0) < 0 or int(decoded.get("storage_slots", STORAGE_MAX)) not in [6, 8, 10, 12, 14, 16]:
+	if decoded.get("snow_stars", 0) < 0 or int(decoded.get("storage_slots", STORAGE_MAX)) not in [6, 8, 10, 12, 14, 16, 18]:
 		return {}
 	if decoded.storage.size() > decoded.get("storage_slots", STORAGE_MAX):
 		return {}

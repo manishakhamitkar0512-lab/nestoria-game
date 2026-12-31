@@ -272,8 +272,13 @@ func piece_art(piece: Dictionary, rect: Rect2, scale_factor := 1.0) -> void:
 	picture(asset(piece), square)
 	if piece.lock == 2:
 		picture("sprite_5_1", Rect2(square.position + Vector2(side * .31, side * .30), Vector2.ONE * side * .61))
-	if piece.kind == "generator" and piece.level > 0:
-		caption("+%d" % piece.level, rect.end - Vector2(18, 5), 10, GOLD)
+	if piece.kind == "generator":
+		var center := rect.position + Vector2(11, 11)
+		draw_circle(center, 8, Color("#315ca3"), true, -1, true)
+		var bolt := PackedVector2Array([center + Vector2(1,-7), center + Vector2(-4,1), center + Vector2(0,1), center + Vector2(-1,7), center + Vector2(5,-2), center + Vector2(1,-2)])
+		draw_colored_polygon(bolt, Color("#b8edff"))
+		if piece.level > 0:
+			caption("+%d" % piece.level, rect.end - Vector2(18, 5), 10, GOLD)
 	if piece.kind == "bubble":
 		draw_circle(rect.get_center(), side * .46, Color(.52, .84, 1.0, .22), true, -1, true)
 		draw_arc(rect.get_center(), side * .46, 0, TAU, 40, Color("#b9eaff"), 2.0, true)
@@ -291,14 +296,16 @@ func _draw() -> void:
 	layout_scale = minf(usable.size.x / 420, usable.size.y / 820)
 	offset = usable.position + Vector2((usable.size.x - 420 * layout_scale) / 2, 0)
 	var height := usable.size.y / layout_scale
-	cover("workshop", Rect2(Vector2.ZERO, size), Color(.42, .45, .46))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#3B5278"))
 	draw_set_transform(offset, 0, Vector2.ONE * layout_scale)
-	cover("workshop", Rect2(0, 0, 420, height), Color(.92, .88, .82), Vector2(.5, .42))
+	draw_rect(Rect2(0, 0, 420, height), Color("#3B5278"))
 	var hint := opening_hint() if panel.is_empty() else {}
 	draw_header(hint)
 	draw_board(height)
 	draw_opening_hint(hint)
 	draw_footer(height)
+	if panel.is_empty():
+		draw_event_rail(usable.size.x / layout_scale)
 	if panel != "":
 		draw_overlay(height)
 
@@ -388,14 +395,14 @@ func draw_order_check(center: Vector2, filled: bool) -> void:
 
 func draw_board(height: float) -> void:
 	board = Rect2(13, 235, 394, minf(height - 345, 534))
-	finish_surface(board.grow(5), Color("#234758"), Color("#add0d2"))
-	style(board, Color("#31525f"), Color("#638e99"), 6, 0)
+	finish_surface(board.grow(5), Color("#243954"), Color("#bac9e7"))
+	style(board, Color("#52658c"), Color("#657da9"), 6, 0)
 	for index in range(Estate.CAPACITY):
 		var rect := cell(index)
 		var alternate := (index % Estate.COLS + index / Estate.COLS) % 2 == 0
 		var highlighted := index == selected or (dragging and index == cell_at(pointer))
-		var color := Color("#88aeb8") if alternate else Color("#7198a8")
-		finish_surface(rect, Color("#cfc179") if highlighted else color, GOLD if highlighted else Color("#638e99"), false)
+		var color := Color("#8B9EC9") if alternate else Color("#7A8DB8")
+		finish_surface(rect, Color("#cfc179") if highlighted else color, GOLD if highlighted else Color("#6279a7"), false)
 		var piece = estate.state.board[index]
 		if piece != null and (not dragging or index != pressed):
 			var pulse := 1.08 + maxf(0, burst_time) * .17 if index == burst_index else 1.08
@@ -468,45 +475,62 @@ func draw_opening_hint(hint: Dictionary) -> void:
 
 func draw_footer(height: float) -> void:
 	var top := height - 101
-	finish_surface(Rect2(8, top, 404, 48), CREAM, BRASS)
-	var detail := status if Time.get_ticks_msec() < status_until else ""
-	if detail.is_empty():
-		if selected >= 0 and estate.state.board[selected] != null:
-			var piece: Dictionary = estate.state.board[selected]
-			detail = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
-			if piece.kind == "bubble":
-				detail = "Tap the bubble to open its bonus."
-			if piece.lock == 1:
-				detail = "Merge onto matching frost or merge beside it."
-			elif piece.lock == 2:
-				detail += " · Drag a matching item onto the cobweb."
-		elif estate.state.tutorial == 0:
-			detail = "Drag one flour bag onto the other to merge."
-		elif estate.state.tutorial == 1:
-			detail = "Tap the bakery oven for supplies. Fill an order above."
-		else:
-			detail = "Tap a generator for supplies. Drag matching items together."
-	caption(detail, Vector2(12, top + 29), 12, BODY, 312 if estate.can_undo_move() else 396, HORIZONTAL_ALIGNMENT_CENTER)
+	var storage_rect := Rect2(8, top, 94, 93)
+	finish_surface(storage_rect, Color("#a87149"), GOLD)
+	picture("sprite_5_5", Rect2(28, top + 4, 54, 54))
+	caption("Storage", Vector2(8, top + 67), 12, PAPER, 94, HORIZONTAL_ALIGNMENT_CENTER)
+	caption("%d / %d" % [estate.state.storage.size(), estate.state.storage_slots], Vector2(8, top + 84), 12, GOLD, 94, HORIZONTAL_ALIGNMENT_CENTER)
+	actions.append({"rect": storage_rect, "call": open_panel.bind("Storage")})
+	var detail_area := Rect2(110, top, 200, 93)
+	finish_surface(detail_area, Color("#f4c7a8"), Color("#ffe0bc"))
+	var detail := "Merge matching items"
+	var can_inspect := selected >= 0 and estate.state.board[selected] != null
+	if can_inspect:
+		var piece: Dictionary = estate.state.board[selected]
+		detail = Estate.GENERATORS[piece.chain] if piece.kind == "generator" else Estate.CHAINS[piece.chain][piece.level]
+		piece_art(piece, Rect2(119, top + 5, 48, 48))
+		caption(detail, Vector2(170, top + 24), 12, BODY, 130, HORIZONTAL_ALIGNMENT_CENTER)
+		button("Item info", Rect2(171, top + 32, 130, 26), open_panel.bind("Item"))
+	else:
+		caption(detail, Vector2(113, top + 23), 14, BODY, 194, HORIZONTAL_ALIGNMENT_CENTER)
+		button("Events", Rect2(119, top + 34, 89, 28), open_panel.bind("Special Events"))
+		button("Menu", Rect2(214, top + 34, 87, 28), open_panel.bind("Menu"))
 	if estate.can_undo_move():
-		button("Undo", Rect2(332, top + 7, 72, 34), undo_board_move)
-	var labels := ["Menu", "Island", "Storage"]
-	for index in range(labels.size()):
-		button(labels[index], Rect2(8 + 102 * index, top + 56, 98, 37),
-			open_panel.bind(labels[index]))
-	var info_area := Rect2(314, top + 56, 98, 37)
-	var can_inspect: bool = selected >= 0 and estate.state.board[selected] != null
-	button("", info_area, open_panel.bind("Item"), can_inspect)
-	var icon_center := info_area.get_center()
-	var icon_ink := PAPER if can_inspect else Color("#abb9bb")
-	draw_arc(icon_center, 11, 0, TAU, 32, icon_ink, 1.5, true)
-	caption("i", icon_center + Vector2(-11, 5), 16, icon_ink, 22, HORIZONTAL_ALIGNMENT_CENTER)
+		button("Undo move", Rect2(119, top + 65, 182, 22), undo_board_move)
+	elif Time.get_ticks_msec() < status_until:
+		caption(status, Vector2(114, top + 79), 10, BODY, 192, HORIZONTAL_ALIGNMENT_CENTER)
+	var home := Rect2(318, top, 94, 93)
+	finish_surface(home, Color("#58768f"), GOLD)
+	cover("island", Rect2(323, top + 5, 84, 54), Color.WHITE, Vector2(.5, .5))
+	caption("Sanctuary", Vector2(318, top + 73), 12, PAPER, 94, HORIZONTAL_ALIGNMENT_CENTER)
+	caption("Home", Vector2(318, top + 87), 11, GOLD, 94, HORIZONTAL_ALIGNMENT_CENTER)
+	actions.append({"rect": home, "call": open_panel.bind("Island")})
+
+func draw_event_rail(logical_width: float) -> void:
+	# On wider tablets, event shortcuts occupy the unused columns, not board cells.
+	if logical_width < 555:
+		return
+	var entries := [
+		["Events", "Special Events", "sprite_0_5"],
+		["Frosty", "Frosty Challenge", "frost_parcel"],
+		["Smileys", "Smiley Exchange", "sprite_5_3"],
+		["Pass", "Deluxe Pass", "sprite_5_6"],
+		["Album", "Card Album", "pack_art"],
+		["Animals", "Animal Sanctuary", "sprite_4_6"],
+	]
+	for i in range(entries.size()):
+		var entry: Array = entries[i]
+		var rect := Rect2(-65 if i < 3 else 427, 245 + (i % 3) * 86, 58, 78)
+		finish_surface(rect, Color("#34577b"), GOLD)
+		picture(entry[2], Rect2(rect.position + Vector2(4, 2), Vector2(50, 50)))
+		caption(entry[0], rect.position + Vector2(1, 66), 10, PAPER, 56, HORIZONTAL_ALIGNMENT_CENTER)
+		actions.append({"rect": rect, "call": open_panel.bind(entry[1])})
 
 func draw_overlay(height: float) -> void:
 	actions.clear()
 	if panel == "Scene":
 		draw_scene(height)
 		return
-	cover("workshop", Rect2(0, 0, 420, height), Color(.82, .79, .74), Vector2(.52, .48))
 	draw_rect(Rect2(0, 0, 420, height), Color(.09, .075, .09, .52))
 	var panel_height: float = PANEL_HEIGHTS[panel]
 	var top := (height - panel_height) / 2
