@@ -4,7 +4,7 @@ All 13 previously approved requirements remain mandatory; this checklist expands
 
 | Area | Current implementation evidence | Remaining work / release gate |
 |---|---|---|
-| 1. Core merge | estate.gd: 7×9, drag/merge/swap, frost and webs, tutorial, undo; game and economy tests | Exact center-only 3×3 initial opening requires a progression redesign; expand onboarding and player testing |
+| 1. Core merge | estate.gd: 7×9, drag/merge/swap, frost and webs, tutorial, undo; game and economy tests | Fresh board has the center 3×3 pocket plus an adjacent locked tutorial cobweb (START_POCKET and START_WEB); expand onboarding and player testing |
 | 2. Premium 2.5D graphics | art/ illustrated sprites, portraits, maps, story art, seasonal atlas; native game.gd: slate-blue backdrop, approved checkerboard, item art, blue generator symbols, illustrated dock | Bespoke cabinet and cabin sprites, larger premium animation set, asset provenance and visual acceptance |
 | 3. Generators and chains | estate.gd: five generators, five six-level chains, cooldown and upgrades; animal sanctuary event | Requested bowl/whisk/mixer/oven visual evolution and more chains/levels |
 | 4. Orders / rewards | Three customer slots, requirements, coins, event energy, smileys, sanctuary points, green completion | Requested order reward animation and additional direct festival progress; balance |
