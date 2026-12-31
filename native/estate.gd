@@ -12,6 +12,7 @@ const START_WEB = 22
 const ENERGY_MAX = 100
 const ENERGY_INTERVAL = 120
 const STORAGE_MAX = 18
+const LEGACY_STORAGE_MAX = 16
 const STORAGE_START = 6
 const GENERATOR_TAPS = 15
 const GENERATOR_COOLDOWN = 180
@@ -74,7 +75,7 @@ func _init(save_to_disk := true):
 	if not state.has("collection"):
 		state.collection = Collection.fresh()
 	if not state.has("storage_slots"):
-		state.storage_slots = STORAGE_MAX
+		state.storage_slots = LEGACY_STORAGE_MAX
 	if not state.has("event_energy"):
 		state.event_energy = 0
 	if not state.has("smileys"):
@@ -103,9 +104,9 @@ static func read_save(path: String) -> Dictionary:
 			return {}
 	if decoded.board.size() != CAPACITY or decoded.storage.size() > STORAGE_MAX:
 		return {}
-	if decoded.get("snow_stars", 0) < 0 or int(decoded.get("storage_slots", STORAGE_MAX)) not in [6, 8, 10, 12, 14, 16, 18]:
+	if decoded.get("snow_stars", 0) < 0 or int(decoded.get("storage_slots", LEGACY_STORAGE_MAX)) not in [6, 8, 10, 12, 14, 16, 18]:
 		return {}
-	if decoded.storage.size() > decoded.get("storage_slots", STORAGE_MAX):
+	if decoded.storage.size() > decoded.get("storage_slots", LEGACY_STORAGE_MAX):
 		return {}
 	if decoded.periods.size() != GOALS.size() or decoded.order_ids.size() != 3:
 		return {}
